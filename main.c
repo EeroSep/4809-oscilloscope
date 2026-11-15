@@ -1,0 +1,156 @@
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <string.h>
+#define F_CPU 3333333UL
+#define SSD1306_ADDR 0x3C
+
+static uint8_t framebuffer[1024] = {0};
+volatile uint8_t results[128] = {0};
+volatile uint8_t results_index = 0;
+volatile uint8_t samples_taken = 0;
+
+void set_pixel(uint8_t x, uint8_t y, uint8_t on);
+void twi_send(uint8_t addr, uint8_t *data, uint16_t count);
+
+ISR(TCA0_OVF_vect) {
+    TCA0.SINGLE.INTFLAGS = TCA_SINGLE_OVF_bm; 
+    results[results_index] = ADC0.RES;
+    results_index++;
+    if (results_index >= 128) {
+        samples_taken = 1;
+        results_index = 0;
+    }
+}
+
+void init_adc() {
+    ADC0.CTRLA = ADC_RESSEL_8BIT_gc;  // Set resolution to 8 bits 
+    ADC0.CTRLA |= ADC_FREERUN_bm;  // Enable free-running mode
+    ADC0.CTRLC = ADC_REFSEL_VDDREF_gc; // Set reference voltage to VDD 
+    ADC0.CTRLC |= ADC_PRESC_DIV4_gc;   // Set prescaler to divide by 4 
+    ADC0.MUXPOS = ADC_MUXPOS_AIN0_gc;  // Select input channel AIN0, pin PD0 
+    ADC0.CTRLA |= ADC_ENABLE_bm;
+    ADC0.COMMAND = ADC_STCONV_bm; // Start conversion for freerun mode
+}
+
+void init_TCA0() {
+    TCA0.SINGLE.CTRLA = TCA_SINGLE_CLKSEL_DIV1_gc; // Set clock source to system clock
+    TCA0.SINGLE.PER = 33330; // Set period for 10ms overflow
+    TCA0.SINGLE.INTCTRL = TCA_SINGLE_OVF_bm; // Enable overflow interrupt
+    TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm; // Enable the timer
+}
+
+void init_screen() {
+    static const uint8_t init_seq[] = { // Most of this is copied from "Adafruit_SSD1306" library
+        0x00, // Co = 0, D/C# = 0 control byte
+        0xAE, // Display off
+        0xD5, 0x80, // Set display clock divide ratio. same as adafruit library
+        0xA8, 0x3F, // Set multiplex ratio. Height - 1
+        0xD3, 0x00, // Set display offset
+        0x40, // Set start line at 0
+        0x8D, 0x14, // Enable charge pump
+        0x20, 0x00, // Set memory addressing mode to horizontal
+        0xA1, // Set segment re-map
+        0xC8, // Set COM output scan direction
+        0xDA, 0x12, // Set COM pins
+        0x81, 0xCF, // Set contrast control
+        0xD9, 0xF1, // Set pre-charge period
+        0xDB, 0x40, // Set VCOMH
+        0xA4, // Display from RAM
+        0xA6, // Set normal display
+        0x2E, // Deactivate scroll
+        0x21, 0x00, 0x7F, // Set column address 0-127
+        0x22, 0x00, 0x07, // Set page address 0-7
+        0xAF  // Display on
+    };
+    twi_send(0x3C, init_seq, sizeof(init_seq));
+}
+
+void twi_init() { // Default pins: PA2 and PA3
+    //TWI0_CTRLA = TWI_SDAHOLD_500NS_gc; // ?
+    TWI0.MBAUD = 0;
+
+    TWI0_MCTRLA = TWI_ENABLE_bm;
+    TWI0.MSTATUS = TWI_BUSSTATE_IDLE_gc;
+}
+
+// 3C and 3D
+void twi_send(uint8_t addr, uint8_t* data, uint16_t count) {
+    TWI0_MADDR = addr << 1;
+    
+    while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
+    }
+
+    for (uint16_t i = 0; i < count; i++) {
+        TWI0_MDATA = data[i];
+        while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
+        }
+    }
+    TWI0_MCTRLB |= TWI_MCMD_STOP_gc;
+}
+
+void set_pixel(uint8_t x, uint8_t y, uint8_t on) {
+    if (x >= 128 || y >= 64) {
+        return; 
+    }
+    // Datasheet 10.1.3 figure 10-1
+    uint16_t byte_index = (y / 8) * 128 + x;
+    uint8_t bit_index = y % 8;
+    if (on) {
+        framebuffer[byte_index] |= (1 << bit_index);
+    } else {
+        framebuffer[byte_index] &= ~(1 << bit_index);
+    }
+}
+
+void clear_buffer() {
+    memset(framebuffer, 0, sizeof(framebuffer));
+}
+
+void update_screen() {
+    TWI0_MADDR = SSD1306_ADDR << 1; 
+    
+    while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
+    }
+    
+    TWI0_MDATA = 0x40; // Control byte for data
+    while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
+    }
+    
+    for (uint16_t i = 0; i < sizeof(framebuffer); i++) {
+        TWI0_MDATA = framebuffer[i];
+        while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
+        }
+    }
+    TWI0_MCTRLB |= TWI_MCMD_STOP_gc;
+}
+
+int main() {
+
+    twi_init();
+    //uint8_t buf[] = {0xA7};
+    //twi_send(0x3C, buf, 1);
+    init_screen();
+    init_adc();
+    init_TCA0();
+    sei(); // Enable global interrupts
+    
+    while(1) {
+        if (samples_taken) {
+            samples_taken = 0;
+            clear_buffer();
+            for (uint8_t i = 0; i < 128; i++) {
+                uint8_t value = results[i];
+                uint8_t y = 63 - (value * 63 / 255);
+                set_pixel(i, y, 1); 
+            }
+            // for (uint8_t i = 0; i < 128; i++) {
+            //     for (uint8_t j = 0; j < 64; j++) {
+            //         set_pixel(i, j, 1);
+            //     }
+            // }
+            update_screen();
+        }
+    }
+
+    return 0;
+}
