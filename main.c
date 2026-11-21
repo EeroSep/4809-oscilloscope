@@ -5,18 +5,18 @@
 #define SSD1306_ADDR 0x3C
 
 static uint8_t framebuffer[1024] = {0};
-volatile uint8_t results[128] = {0};
+volatile uint8_t results[256] = {0};
 volatile uint8_t results_index = 0;
 volatile uint8_t samples_taken = 0;    
 
 void set_pixel(uint8_t x, uint8_t y, uint8_t on);
-void twi_send(uint8_t addr, uint8_t *data, uint16_t count);
+void twi_send(const uint8_t addr, const uint8_t *data, uint16_t count);
 
 ISR(ADC0_RESRDY_vect) {
     ADC0.INTFLAGS = ADC_RESRDY_bm; // Clear the interrupt flag
     results[results_index] = ADC0.RES; // Read the ADC result
     results_index++;
-    if (results_index >= 128) {
+    if (results_index >= 256) {
         samples_taken = 1;
         results_index = 0;
     }
@@ -49,6 +49,19 @@ void set_horizontal_scale(uint16_t scale) {
 
 void set_vertical_scale() {
     
+}
+
+uint8_t find_rising_trigger(const uint8_t trigger_level, const uint8_t offset) { 
+    uint8_t under_threshold = 0;
+    const uint8_t hysteresis = 5;
+    for (uint8_t i = offset; i < sizeof(results) - (128 - offset); i++) {
+        if (results[i] <= trigger_level - hysteresis) {
+            under_threshold = 1;
+        } else if (under_threshold && results[i] > trigger_level + hysteresis) {
+            return i;
+        }
+    }
+    return offset; 
 }
 
 void init_screen() {
@@ -86,7 +99,7 @@ void twi_init() { // Default pins: PA2 and PA3
 }
 
 // 3C and 3D
-void twi_send(uint8_t addr, uint8_t* data, uint16_t count) {
+void twi_send(const uint8_t addr, const uint8_t* data, uint16_t count) {
     TWI0_MADDR = addr << 1;
     
     while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
@@ -146,13 +159,16 @@ int main() {
     init_TCA0();
     init_EVSYS();
     sei(); // Enable global interrupts
-    
+    const uint8_t trigger_offset = 32; 
+    const uint8_t trigger_level = 128; 
     while(1) {
         if (samples_taken) {
             samples_taken = 0;
             clear_buffer();
+            const uint8_t trigger_point = find_rising_trigger(trigger_level, trigger_offset); 
+            const uint8_t start_index = trigger_point - trigger_offset;
             for (uint8_t i = 0; i < 128; i++) {
-                uint8_t value = results[i];
+                uint8_t value = results[i + start_index];
                 uint8_t y = 63 - (value * 63 / 255);
                 set_pixel(i, y, 1); 
             }
