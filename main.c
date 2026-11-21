@@ -7,14 +7,14 @@
 static uint8_t framebuffer[1024] = {0};
 volatile uint8_t results[128] = {0};
 volatile uint8_t results_index = 0;
-volatile uint8_t samples_taken = 0;
+volatile uint8_t samples_taken = 0;    
 
 void set_pixel(uint8_t x, uint8_t y, uint8_t on);
 void twi_send(uint8_t addr, uint8_t *data, uint16_t count);
 
-ISR(TCA0_OVF_vect) {
-    TCA0.SINGLE.INTFLAGS = TCA_SINGLE_OVF_bm; 
-    results[results_index] = ADC0.RES;
+ISR(ADC0_RESRDY_vect) {
+    ADC0.INTFLAGS = ADC_RESRDY_bm; // Clear the interrupt flag
+    results[results_index] = ADC0.RES; // Read the ADC result
     results_index++;
     if (results_index >= 128) {
         samples_taken = 1;
@@ -24,19 +24,31 @@ ISR(TCA0_OVF_vect) {
 
 void init_adc() {
     ADC0.CTRLA = ADC_RESSEL_8BIT_gc;  // Set resolution to 8 bits 
-    ADC0.CTRLA |= ADC_FREERUN_bm;  // Enable free-running mode
     ADC0.CTRLC = ADC_REFSEL_VDDREF_gc; // Set reference voltage to VDD 
     ADC0.CTRLC |= ADC_PRESC_DIV4_gc;   // Set prescaler to divide by 4 
     ADC0.MUXPOS = ADC_MUXPOS_AIN0_gc;  // Select input channel AIN0, pin PD0 
+    ADC0.EVCTRL = ADC_STARTEI_bm; // Enable event system start trigger 
+    ADC0.INTCTRL = ADC_RESRDY_bm; 
     ADC0.CTRLA |= ADC_ENABLE_bm;
-    ADC0.COMMAND = ADC_STCONV_bm; // Start conversion for freerun mode
 }
 
 void init_TCA0() {
     TCA0.SINGLE.CTRLA = TCA_SINGLE_CLKSEL_DIV1_gc; // Set clock source to system clock
     TCA0.SINGLE.PER = 33330; // Set period for 10ms overflow
-    TCA0.SINGLE.INTCTRL = TCA_SINGLE_OVF_bm; // Enable overflow interrupt
     TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm; // Enable the timer
+}
+
+void init_EVSYS(){
+    EVSYS.CHANNEL0 = EVSYS_GENERATOR_TCA0_OVF_LUNF_gc; // Set event channel 0 to TCA0 overflow
+    EVSYS.USERADC0 = EVSYS_CHANNEL_CHANNEL0_gc; // Set ADC0 to use event channel 0
+}
+
+void set_horizontal_scale(uint16_t scale) {
+    
+}
+
+void set_vertical_scale() {
+    
 }
 
 void init_screen() {
@@ -132,6 +144,7 @@ int main() {
     init_screen();
     init_adc();
     init_TCA0();
+    init_EVSYS();
     sei(); // Enable global interrupts
     
     while(1) {
