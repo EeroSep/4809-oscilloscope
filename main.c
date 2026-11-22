@@ -4,10 +4,11 @@
 #define F_CPU 3333333UL
 #define SSD1306_ADDR 0x3C
 
-static uint8_t framebuffer[1024] = {0};
+static uint8_t framebuffer[1024] = {0}; // Whole screen
+static uint8_t signal_fb[768] = {0}; // pages 1-6 for signal?
 volatile uint8_t results[256] = {0};
 volatile uint8_t results_index = 0;
-volatile uint8_t samples_taken = 0;    
+volatile uint8_t samples_taken = 0;
 
 void set_pixel(uint8_t x, uint8_t y, uint8_t on);
 void twi_send(const uint8_t addr, const uint8_t *data, uint16_t count);
@@ -16,9 +17,10 @@ ISR(ADC0_RESRDY_vect) {
     ADC0.INTFLAGS = ADC_RESRDY_bm; // Clear the interrupt flag
     results[results_index] = ADC0.RES; // Read the ADC result
     results_index++;
-    if (results_index >= 256) {
+    if (results_index >= 255) {
         samples_taken = 1;
         results_index = 0;
+        TCA0.SINGLE.CTRLA &= ~TCA_SINGLE_ENABLE_bm;
     }
 }
 
@@ -43,8 +45,10 @@ void init_EVSYS(){
     EVSYS.USERADC0 = EVSYS_CHANNEL_CHANNEL0_gc; // Set ADC0 to use event channel 0
 }
 
-void set_horizontal_scale(uint16_t scale) {
-    
+void set_horizontal_scale(uint8_t scale_ms) {
+   
+    uint16_t period = scale_ms * F_CPU / 128000;
+    TCA0.SINGLE.PER = period;
 }
 
 void set_vertical_scale() {
@@ -53,7 +57,7 @@ void set_vertical_scale() {
 
 uint8_t find_rising_trigger(const uint8_t trigger_level, const uint8_t offset) { 
     uint8_t under_threshold = 0;
-    const uint8_t hysteresis = 5;
+    const uint8_t hysteresis = 5; 
     for (uint8_t i = offset; i < sizeof(results) - (128 - offset); i++) {
         if (results[i] <= trigger_level - hysteresis) {
             under_threshold = 1;
@@ -87,7 +91,7 @@ void init_screen() {
         0x22, 0x00, 0x07, // Set page address 0-7
         0xAF  // Display on
     };
-    twi_send(0x3C, init_seq, sizeof(init_seq));
+    twi_send(SSD1306_ADDR, init_seq, sizeof(init_seq));
 }
 
 void twi_init() { // Default pins: PA2 and PA3
@@ -127,8 +131,26 @@ void set_pixel(uint8_t x, uint8_t y, uint8_t on) {
     }
 }
 
+void set_signal_pixel(uint8_t x, uint8_t y, uint8_t on) {
+    if (x >= 128 || y >= 48) {
+        return; 
+    }
+    // Datasheet 10.1.3 figure 10-1
+    uint16_t byte_index = (y / 8) * 128 + x;
+    uint8_t bit_index = y % 8;
+    if (on) {
+        signal_fb[byte_index] |= (1 << bit_index);
+    } else {
+        signal_fb[byte_index] &= ~(1 << bit_index);
+    }
+}
+
 void clear_buffer() {
     memset(framebuffer, 0, sizeof(framebuffer));
+}
+
+void clear_signal_buffer() {
+    memset(signal_fb, 0, sizeof(signal_fb));
 }
 
 void update_screen() {
@@ -149,35 +171,66 @@ void update_screen() {
     TWI0_MCTRLB |= TWI_MCMD_STOP_gc;
 }
 
-int main() {
+void update_signal() {
+    static const uint8_t buf[] = {0x00, 0x21, 0x00, 0x7F, 0x22, 0x01, 0x06}; // page 1-6, column 0-127
+    twi_send(SSD1306_ADDR, buf, sizeof(buf));
+    
+    TWI0_MADDR = SSD1306_ADDR << 1;
+    while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
+    }
+    TWI0_MDATA = 0x40; // Control byte for data
+    while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
+    }
+    for (uint16_t i = 0; i < sizeof(signal_fb); i++) {
+        TWI0_MDATA = signal_fb[i];
+        while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
+        }
+    }
+    TWI0_MCTRLB |= TWI_MCMD_STOP_gc;
+}
 
+int main() {
+    
     twi_init();
-    //uint8_t buf[] = {0xA7};
-    //twi_send(0x3C, buf, 1);
     init_screen();
     init_adc();
     init_TCA0();
     init_EVSYS();
-    sei(); // Enable global interrupts
+    sei(); 
+    clear_buffer();
+    update_screen();
+    
     const uint8_t trigger_offset = 32; 
     const uint8_t trigger_level = 128; 
+
+    const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200}; 
+    uint8_t x_scale_index = 7;
+    set_horizontal_scale(x_scale_ms[x_scale_index]);
+    
     while(1) {
         if (samples_taken) {
             samples_taken = 0;
-            clear_buffer();
+            //clear_buffer();
+            clear_signal_buffer();
             const uint8_t trigger_point = find_rising_trigger(trigger_level, trigger_offset); 
             const uint8_t start_index = trigger_point - trigger_offset;
+            uint8_t prev_y = 0;
             for (uint8_t i = 0; i < 128; i++) {
                 uint8_t value = results[i + start_index];
-                uint8_t y = 63 - (value * 63 / 255);
-                set_pixel(i, y, 1); 
+                uint8_t y = 47 - (value * 47 / 255);
+                if (i == 0) {
+                    prev_y = y;
+                }
+                // Draw a vertical line between the previous point and the current point
+                uint8_t y_min = (y < prev_y) ? y : prev_y;
+                uint8_t y_max = (y > prev_y) ? y : prev_y;
+                for (uint8_t j = y_min; j <= y_max; j++) {
+                    set_signal_pixel(i, j, 1);
+                }
+                prev_y = y;
             }
-            // for (uint8_t i = 0; i < 128; i++) {
-            //     for (uint8_t j = 0; j < 64; j++) {
-            //         set_pixel(i, j, 1);
-            //     }
-            // }
-            update_screen();
+            update_signal();
+            TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm; 
         }
     }
 
