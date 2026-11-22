@@ -154,6 +154,8 @@ void clear_signal_buffer() {
 }
 
 void update_screen() {
+    static const uint8_t buf[] = {0x00, 0x21, 0x00, 0x7F, 0x22, 0x00, 0x07}; // page 0-7, column 0-127
+    twi_send(SSD1306_ADDR, buf, sizeof(buf));
     TWI0_MADDR = SSD1306_ADDR << 1; 
     
     while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
