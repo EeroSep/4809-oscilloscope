@@ -174,7 +174,7 @@ void update_screen() {
 }
 
 void update_signal() {
-    static const uint8_t buf[] = {0x00, 0x21, 0x00, 0x7F, 0x22, 0x01, 0x06}; // page 1-6, column 0-127
+    static const uint8_t buf[] = {0x00, 0x21, 0x00, 0x7F, 0x22, 0x02, 0x07}; // page 2-7, column 0-127
     twi_send(SSD1306_ADDR, buf, sizeof(buf));
     
     TWI0_MADDR = SSD1306_ADDR << 1;
@@ -205,8 +205,8 @@ int main() {
     const uint8_t trigger_offset = 32; 
     const uint8_t trigger_level = 128; 
 
-    const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200}; 
-    uint8_t x_scale_index = 7;
+    const uint8_t x_scale_ms[] = { 1, 2, 5, 10, 20, 50, 100, 200}; 
+    uint8_t x_scale_index = 0;
     set_horizontal_scale(x_scale_ms[x_scale_index]);
     
     while(1) {
