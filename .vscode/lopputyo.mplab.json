@@ -22,7 +22,7 @@
         {
             "name": "default-AVR-GCC",
             "type": "toolchain",
-            "provider": "microchip.toolchains:avr-gcc@5.4.0",
+            "provider": "microchip.toolchains:avr-gcc@7.3.0",
             "properties": {}
         }
     ],

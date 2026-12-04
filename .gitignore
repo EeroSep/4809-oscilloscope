@@ -9,6 +9,7 @@ cmake/
 # Machine-specific MPLAB / VS Code settings
 .vscode/*.mplab-local.json
 .vscode/c_cpp_properties.json
+.vscode/tasks.json
 
 # Compiler artifacts
 *.o
