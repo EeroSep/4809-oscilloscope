@@ -4,23 +4,23 @@
  * Buttons: PD5, PD6, PD7
  */
 
-#include <avr/io.h>
 #include <avr/interrupt.h>
+#include <avr/io.h>
 #include <string.h>
 #define F_CPU 3333333UL
 #define SSD1306_ADDR 0x3C
 
 static uint8_t framebuffer[1024] = {0}; // Whole screen
-static uint8_t signal_fb[768] = {0}; // pages 1-6 for signal?
+static uint8_t signal_fb[768] = {0};    // pages 1-6 for signal?
 volatile uint8_t results[256] = {0};
 volatile uint8_t results_index = 0;
 volatile uint8_t samples_taken = 0;
 
 void set_pixel(uint8_t x, uint8_t y, uint8_t on);
-void twi_send(const uint8_t addr, const uint8_t *data, uint16_t count);
+void twi_send(const uint8_t addr, const uint8_t* data, uint16_t count);
 
 ISR(ADC0_RESRDY_vect) {
-    ADC0.INTFLAGS = ADC_RESRDY_bm; // Clear the interrupt flag
+    ADC0.INTFLAGS = ADC_RESRDY_bm;     // Clear the interrupt flag
     results[results_index] = ADC0.RES; // Read the ADC result
     results_index++;
     if (results_index >= 255) {
@@ -31,39 +31,40 @@ ISR(ADC0_RESRDY_vect) {
 }
 
 void init_adc() {
-    ADC0.CTRLA = ADC_RESSEL_8BIT_gc;  // Set resolution to 8 bits 
-    ADC0.CTRLC = ADC_REFSEL_VDDREF_gc; // Set reference voltage to VDD 
-    ADC0.CTRLC |= ADC_PRESC_DIV4_gc;   // Set prescaler to divide by 4 
-    ADC0.MUXPOS = ADC_MUXPOS_AIN0_gc;  // Select input channel AIN0, pin PD0 
-    ADC0.EVCTRL = ADC_STARTEI_bm; // Enable event system start trigger 
-    ADC0.INTCTRL = ADC_RESRDY_bm; 
+    ADC0.CTRLA = ADC_RESSEL_8BIT_gc;   // Set resolution to 8 bits
+    ADC0.CTRLC = ADC_REFSEL_VDDREF_gc; // Set reference voltage to VDD
+    ADC0.CTRLC |= ADC_PRESC_DIV4_gc;   // Set prescaler to divide by 4
+    ADC0.MUXPOS = ADC_MUXPOS_AIN0_gc;  // Select input channel AIN0, pin PD0
+    ADC0.EVCTRL = ADC_STARTEI_bm;      // Enable event system start trigger
+    ADC0.INTCTRL = ADC_RESRDY_bm;
     ADC0.CTRLA |= ADC_ENABLE_bm;
 }
 
 void init_TCA0() {
-    TCA0.SINGLE.CTRLA = TCA_SINGLE_CLKSEL_DIV1_gc; // Set clock source to system clock
-    TCA0.SINGLE.PER = 33330; // Set period for 10ms overflow
+    TCA0.SINGLE.CTRLA =
+        TCA_SINGLE_CLKSEL_DIV1_gc; // Set clock source to system clock
+    TCA0.SINGLE.PER = 33330;       // Set period for 10ms overflow
     TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm; // Enable the timer
 }
 
-void init_EVSYS(){
-    EVSYS.CHANNEL0 = EVSYS_GENERATOR_TCA0_OVF_LUNF_gc; // Set event channel 0 to TCA0 overflow
-    EVSYS.USERADC0 = EVSYS_CHANNEL_CHANNEL0_gc; // Set ADC0 to use event channel 0
+void init_EVSYS() {
+    EVSYS.CHANNEL0 = EVSYS_GENERATOR_TCA0_OVF_LUNF_gc; // Set event channel 0 to
+                                                       // TCA0 overflow
+    EVSYS.USERADC0 =
+        EVSYS_CHANNEL_CHANNEL0_gc; // Set ADC0 to use event channel 0
 }
 
 void set_horizontal_scale(uint8_t scale_ms) {
-   
+
     uint16_t period = scale_ms * F_CPU / 128000;
     TCA0.SINGLE.PER = period;
 }
 
-void set_vertical_scale() {
-    
-}
+void set_vertical_scale() {}
 
-uint8_t find_rising_trigger(const uint8_t trigger_level, const uint8_t offset) { 
+uint8_t find_rising_trigger(const uint8_t trigger_level, const uint8_t offset) {
     uint8_t under_threshold = 0;
-    const uint8_t hysteresis = 5; 
+    const uint8_t hysteresis = 5;
     for (uint8_t i = offset; i < sizeof(results) - (128 - offset); i++) {
         if (results[i] <= trigger_level - hysteresis) {
             under_threshold = 1;
@@ -71,37 +72,38 @@ uint8_t find_rising_trigger(const uint8_t trigger_level, const uint8_t offset) {
             return i;
         }
     }
-    return offset; 
+    return offset;
 }
 
 void init_screen() {
-    static const uint8_t init_seq[] = { // Most of this is copied from "Adafruit_SSD1306" library
-        0x00, // Co = 0, D/C# = 0 control byte
-        0xAE, // Display off
+    static const uint8_t init_seq[] = {
+        // Most of this is copied from "Adafruit_SSD1306" library
+        0x00,       // Co = 0, D/C# = 0 control byte
+        0xAE,       // Display off
         0xD5, 0x80, // Set display clock divide ratio. same as adafruit library
         0xA8, 0x3F, // Set multiplex ratio. Height - 1
         0xD3, 0x00, // Set display offset
-        0x40, // Set start line at 0
+        0x40,       // Set start line at 0
         0x8D, 0x14, // Enable charge pump
         0x20, 0x00, // Set memory addressing mode to horizontal
-        0xA1, // Set segment re-map
-        0xC8, // Set COM output scan direction
+        0xA1,       // Set segment re-map
+        0xC8,       // Set COM output scan direction
         0xDA, 0x12, // Set COM pins
         0x81, 0xCF, // Set contrast control
         0xD9, 0xF1, // Set pre-charge period
         0xDB, 0x40, // Set VCOMH
-        0xA4, // Display from RAM
-        0xA6, // Set normal display
-        0x2E, // Deactivate scroll
+        0xA4,       // Display from RAM
+        0xA6,       // Set normal display
+        0x2E,       // Deactivate scroll
         0x21, 0x00, 0x7F, // Set column address 0-127
         0x22, 0x00, 0x07, // Set page address 0-7
-        0xAF  // Display on
+        0xAF              // Display on
     };
     twi_send(SSD1306_ADDR, init_seq, sizeof(init_seq));
 }
 
 void twi_init() {
-    //TWI0_CTRLA = TWI_SDAHOLD_500NS_gc; // ?
+    // TWI0_CTRLA = TWI_SDAHOLD_500NS_gc; // ?
     TWI0.MBAUD = 0;
 
     TWI0_MCTRLA = TWI_ENABLE_bm;
@@ -111,7 +113,7 @@ void twi_init() {
 // 3C and 3D
 void twi_send(const uint8_t addr, const uint8_t* data, uint16_t count) {
     TWI0_MADDR = addr << 1;
-    
+
     while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
     }
 
@@ -125,7 +127,7 @@ void twi_send(const uint8_t addr, const uint8_t* data, uint16_t count) {
 
 void set_pixel(uint8_t x, uint8_t y, uint8_t on) {
     if (x >= 128 || y >= 64) {
-        return; 
+        return;
     }
     // Datasheet 10.1.3 figure 10-1
     uint16_t byte_index = (y / 8) * 128 + x;
@@ -139,7 +141,7 @@ void set_pixel(uint8_t x, uint8_t y, uint8_t on) {
 
 void set_signal_pixel(uint8_t x, uint8_t y, uint8_t on) {
     if (x >= 128 || y >= 48) {
-        return; 
+        return;
     }
     // Datasheet 10.1.3 figure 10-1
     uint16_t byte_index = (y / 8) * 128 + x;
@@ -151,26 +153,23 @@ void set_signal_pixel(uint8_t x, uint8_t y, uint8_t on) {
     }
 }
 
-void clear_buffer() {
-    memset(framebuffer, 0, sizeof(framebuffer));
-}
+void clear_buffer() { memset(framebuffer, 0, sizeof(framebuffer)); }
 
-void clear_signal_buffer() {
-    memset(signal_fb, 0, sizeof(signal_fb));
-}
+void clear_signal_buffer() { memset(signal_fb, 0, sizeof(signal_fb)); }
 
 void update_screen() {
-    static const uint8_t buf[] = {0x00, 0x21, 0x00, 0x7F, 0x22, 0x00, 0x07}; // page 0-7, column 0-127
+    static const uint8_t buf[] = {0x00, 0x21, 0x00, 0x7F,
+                                  0x22, 0x00, 0x07}; // page 0-7, column 0-127
     twi_send(SSD1306_ADDR, buf, sizeof(buf));
-    TWI0_MADDR = SSD1306_ADDR << 1; 
-    
+    TWI0_MADDR = SSD1306_ADDR << 1;
+
     while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
     }
-    
+
     TWI0_MDATA = 0x40; // Control byte for data
     while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
     }
-    
+
     for (uint16_t i = 0; i < sizeof(framebuffer); i++) {
         TWI0_MDATA = framebuffer[i];
         while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
@@ -180,9 +179,10 @@ void update_screen() {
 }
 
 void update_signal() {
-    static const uint8_t buf[] = {0x00, 0x21, 0x00, 0x7F, 0x22, 0x02, 0x07}; // page 2-7, column 0-127
+    static const uint8_t buf[] = {0x00, 0x21, 0x00, 0x7F,
+                                  0x22, 0x02, 0x07}; // page 2-7, column 0-127
     twi_send(SSD1306_ADDR, buf, sizeof(buf));
-    
+
     TWI0_MADDR = SSD1306_ADDR << 1;
     while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
     }
@@ -198,29 +198,30 @@ void update_signal() {
 }
 
 int main() {
-    
+
     twi_init();
     init_screen();
     init_adc();
     init_TCA0();
     init_EVSYS();
-    sei(); 
+    sei();
     clear_buffer();
     update_screen();
-    
-    const uint8_t trigger_offset = 32; 
-    const uint8_t trigger_level = 128; 
 
-    const uint8_t x_scale_ms[] = { 1, 2, 5, 10, 20, 50, 100, 200}; 
+    const uint8_t trigger_offset = 32;
+    const uint8_t trigger_level = 128;
+
+    const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
     uint8_t x_scale_index = 0;
     set_horizontal_scale(x_scale_ms[x_scale_index]);
-    
-    while(1) {
+
+    while (1) {
         if (samples_taken) {
             samples_taken = 0;
-            //clear_buffer();
+            // clear_buffer();
             clear_signal_buffer();
-            const uint8_t trigger_point = find_rising_trigger(trigger_level, trigger_offset); 
+            const uint8_t trigger_point =
+                find_rising_trigger(trigger_level, trigger_offset);
             const uint8_t start_index = trigger_point - trigger_offset;
             uint8_t prev_y = 0;
             for (uint8_t i = 0; i < 128; i++) {
@@ -229,7 +230,8 @@ int main() {
                 if (i == 0) {
                     prev_y = y;
                 }
-                // Draw a vertical line between the previous point and the current point
+                // Draw a vertical line between the previous point and the
+                // current point
                 uint8_t y_min = (y < prev_y) ? y : prev_y;
                 uint8_t y_max = (y > prev_y) ? y : prev_y;
                 for (uint8_t j = y_min; j <= y_max; j++) {
@@ -238,7 +240,7 @@ int main() {
                 prev_y = y;
             }
             update_signal();
-            TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm; 
+            TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm;
         }
     }
 
