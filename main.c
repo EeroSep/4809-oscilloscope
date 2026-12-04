@@ -1,14 +1,25 @@
 /**
  * TWI screen: PA2, PA3
  * Signal input: PD0
- * Buttons: PD5, PD6, PD7
+ * Buttons: PD7 (left), PD6 (middle), PD5 (right)
  */
 
 #include <avr/interrupt.h>
 #include <avr/io.h>
 #include <string.h>
 #define F_CPU 3333333UL
+#include <util/delay.h>
+
 #define SSD1306_ADDR 0x3C
+
+#define SCREEN_W 128
+#define SCREEN_H 64
+
+// Buttons on PORTD, active low
+#define BTN_LEFT PIN7_bm
+#define BTN_MIDDLE PIN6_bm
+#define BTN_RIGHT PIN5_bm
+#define BTN_ALL (BTN_LEFT | BTN_MIDDLE | BTN_RIGHT)
 
 static uint8_t framebuffer[1024] = {0}; // Whole screen
 static uint8_t signal_fb[768] = {0};    // pages 1-6 for signal?
@@ -54,9 +65,15 @@ void init_EVSYS() {
         EVSYS_CHANNEL_CHANNEL0_gc; // Set ADC0 to use event channel 0
 }
 
-void set_horizontal_scale(uint8_t scale_ms) {
+void init_gpio() {
+    PORTD.DIRCLR = BTN_ALL;
+    PORTD.PIN5CTRL = PORT_PULLUPEN_bm;
+    PORTD.PIN6CTRL = PORT_PULLUPEN_bm;
+    PORTD.PIN7CTRL = PORT_PULLUPEN_bm;
+}
 
-    uint16_t period = scale_ms * F_CPU / 128000;
+void set_horizontal_scale(uint8_t scale_ms) {
+    uint16_t period = scale_ms * F_CPU / (SCREEN_W * 1000);
     TCA0.SINGLE.PER = period;
 }
 
@@ -198,7 +215,7 @@ void update_signal() {
 }
 
 int main() {
-
+    init_gpio();
     twi_init();
     init_screen();
     init_adc();
@@ -215,7 +232,26 @@ int main() {
     uint8_t x_scale_index = 0;
     set_horizontal_scale(x_scale_ms[x_scale_index]);
 
+    uint8_t prev_buttons = BTN_ALL; // All released
+
     while (1) {
+        uint8_t buttons = PORTD.IN & BTN_ALL;
+        if (buttons != prev_buttons) {
+            uint8_t pressed = prev_buttons & ~buttons; // High to low
+            prev_buttons = buttons;
+
+            if ((pressed & BTN_RIGHT) &&
+                x_scale_index < sizeof(x_scale_ms) - 1) {
+                x_scale_index++;
+                set_horizontal_scale(x_scale_ms[x_scale_index]);
+            }
+            if ((pressed & BTN_MIDDLE) && x_scale_index > 0) {
+                x_scale_index--;
+                set_horizontal_scale(x_scale_ms[x_scale_index]);
+            }
+            _delay_ms(20); // Debounce: ignore contact bounce
+        }
+
         if (samples_taken) {
             samples_taken = 0;
             // clear_buffer();
