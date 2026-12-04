@@ -1,6 +1,6 @@
 {
     "mplab.clangd.compileCommandsDir": "${workspaceFolder}/_build/lopputyö/default",
-    "cmake.sourceDirectory": "C:/Users/Eero/OneDrive - TUNI.fi/Tiedostot/Koulutehtavat/microkontrolleri/lopputyo/cmake/lopputyo/default",
+    "cmake.sourceDirectory": "${workspaceFolder}/cmake/lopputyo/default",
     "memory-inspector.debugTypes": [
         "arm-debugger",
         "embedded-debug",
