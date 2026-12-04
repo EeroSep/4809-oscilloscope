@@ -1,18 +1,19 @@
 {
-    // Use IntelliSense to learn about possible attributes.
-    // Hover to view descriptions of existing attributes.
-    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
-    "version": "0.2.0",
-    "configurations": [
-        {
-            "name": "Launch lopputyö: default",
-            "type": "mplab-core-da",
-            "request": "launch",
-            "project": "lopputyö",
-            "configuration": "default",
-            "stopOnEntry": true,
-            "preLaunchTask": "lopputyö: default - Build",
-            "program": "${workspaceFolder}/out/lopputyo/default.elf"
-        }
-    ]
+  // Use IntelliSense to learn about possible attributes.
+  // Hover to view descriptions of existing attributes.
+  // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // Note: Properties here can override MPLAB project settings
+      "name": "Launch lopputyo: default",
+      "type": "mplab-core-da",
+      "request": "launch",
+      "project": "lopputyo",
+      "configuration": "default",
+      "stopOnEntry": true,
+      "preLaunchTask": "lopputyo: default - Build",
+      "program": "${workspaceFolder}/out/lopputyo/default.elf"
+    }
+  ]
 }
