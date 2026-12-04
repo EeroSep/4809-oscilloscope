@@ -1,3 +1,9 @@
+/**
+ * TWI screen: PA2, PA3
+ * Signal input: PD0
+ * Buttons: PD5, PD6, PD7
+ */
+
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include <string.h>
@@ -94,7 +100,7 @@ void init_screen() {
     twi_send(SSD1306_ADDR, init_seq, sizeof(init_seq));
 }
 
-void twi_init() { // Default pins: PA2 and PA3
+void twi_init() {
     //TWI0_CTRLA = TWI_SDAHOLD_500NS_gc; // ?
     TWI0.MBAUD = 0;
 
