@@ -15,14 +15,14 @@
                 }
             ],
             "fileSet": "default",
-            "toolchain": "default-XC8"
+            "toolchain": "default-AVR-GCC"
         }
     ],
     "propertyGroups": [
         {
-            "name": "default-XC8",
+            "name": "default-AVR-GCC",
             "type": "toolchain",
-            "provider": "microchip.toolchains:xc8@2.36",
+            "provider": "microchip.toolchains:avr-gcc@5.4.0",
             "properties": {}
         }
     ],
