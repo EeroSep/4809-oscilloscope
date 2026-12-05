@@ -491,9 +491,9 @@ int main() {
     update_screen();
 
     scope_config_t config = {.current = SET_X_SCALE,
-                             .x_scale_index = 0,
+                             .x_scale_index = 1,
                              .trigger_level = 128,
-                             .trigger_offset = 32,
+                             .trigger_offset = 63,
                              .rising_edge = true,
                              .trig_mode = TRIG_AUTO,
                              .stopped = false};
