@@ -374,6 +374,28 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
     draw_setting(sc);
 }
 
+void draw_signal_to_buffer(const scope_config_t* sc) {
+    const uint8_t trigger_point = find_trigger(
+        sc->trigger_level, sc->trigger_offset, sc->rising_edge);
+    const uint8_t start_index = trigger_point - sc->trigger_offset;
+    uint8_t prev_y = 0;
+    for (uint8_t i = 0; i < 128; i++) {
+        uint8_t value = results[i + start_index];
+        uint8_t y = 47 - (value * 47 / 255);
+        if (i == 0) {
+            prev_y = y;
+        }
+        // Draw a vertical line between the previous point and the
+        // current point
+        uint8_t y_min = (y < prev_y) ? y : prev_y;
+        uint8_t y_max = (y > prev_y) ? y : prev_y;
+        for (uint8_t j = y_min; j <= y_max; j++) {
+            set_signal_pixel(i, j, 1);
+        }
+        prev_y = y;
+    }
+}
+
 int main() {
     init_clock();
     init_gpio();
@@ -413,35 +435,16 @@ int main() {
                 adjust_setting(&config, -1);
             }
             if (pressed & BTN_LEFT) {
-                    config.current = (config.current + 1) % SET_COUNT;
-                    draw_setting(&config);
-                }
+                config.current = (config.current + 1) % SET_COUNT;
+                draw_setting(&config);
+            }
             _delay_ms(20); // Debounce: ignore contact bounce
         }
 
         if (samples_taken) {
             samples_taken = 0;
-            // clear_buffer();
             clear_signal_buffer();
-            const uint8_t trigger_point =
-                find_trigger(config.trigger_level, config.trigger_offset, config.rising_edge);
-            const uint8_t start_index = trigger_point - config.trigger_offset;
-            uint8_t prev_y = 0;
-            for (uint8_t i = 0; i < 128; i++) {
-                uint8_t value = results[i + start_index];
-                uint8_t y = 47 - (value * 47 / 255);
-                if (i == 0) {
-                    prev_y = y;
-                }
-                // Draw a vertical line between the previous point and the
-                // current point
-                uint8_t y_min = (y < prev_y) ? y : prev_y;
-                uint8_t y_max = (y > prev_y) ? y : prev_y;
-                for (uint8_t j = y_min; j <= y_max; j++) {
-                    set_signal_pixel(i, j, 1);
-                }
-                prev_y = y;
-            }
+            draw_signal_to_buffer(&config);
             update_signal();
             if (!config.stopped) {
                 TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm;
