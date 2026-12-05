@@ -25,8 +25,8 @@
 #define BTN_RIGHT PIN5_bm
 #define BTN_ALL (BTN_LEFT | BTN_MIDDLE | BTN_RIGHT)
 
-#define NO_TRIGGER 255 // For trig mode
-#define VDD_CV 500 // ADC reference (VDD) in hundredths of a volt; measure it
+#define NO_TRIGGER 255     // For trig mode
+#define VDD_CENTIVOLTS 500 // ADC reference (VDD); measure it
 
 volatile uint8_t results[255] = {0}; // Max for uint8_t indexes
 volatile uint8_t results_index = 0;
@@ -151,6 +151,30 @@ uint8_t find_trigger(const uint8_t trigger_level, const uint8_t offset,
 // Screen column of the trigger point
 static uint8_t trigger_x(const scope_config_t* sc) {
     return SCREEN_W / 2 + sc->trigger_offset;
+}
+
+// Difference between the largest and smallest value
+uint8_t range(const volatile uint8_t* buf, uint8_t len) {
+    uint8_t min = buf[0], max = min; // len must be at least 1
+    for (uint8_t i = 1; i < len; i++) {
+        uint8_t v = buf[i]; // Read the volatile buffer once
+        if (v < min) {
+            min = v;
+        } else if (v > max) {
+            max = v;
+        }
+    }
+    return max - min;
+}
+
+// Writes an ADC reading as "X.YY" volts and the '\0'; out needs 5 chars
+void format_volts(uint8_t counts, char* out) {
+    uint16_t cv = (uint32_t)counts * VDD_CENTIVOLTS / 255;
+    out[0] = '0' + cv / 100;
+    out[1] = '.';
+    out[2] = '0' + cv / 10 % 10;
+    out[3] = '0' + cv % 10;
+    out[4] = '\0';
 }
 
 #define VALUE_COL 72 // 12 chars in, after the longest label
@@ -302,41 +326,19 @@ uint32_t measure_freq(uint8_t level) {
     return F_CPU * (count - 1) / ticks;
 }
 
-// Peak-to-peak voltage in hundredths of a volt (0..VDD_CV)
-uint16_t measure_vpp_cv(void) {
-    uint8_t min = 255, max = 0;
-    for (uint8_t i = 0; i < sizeof(results); i++) {
-        uint8_t v = results[i]; // Read the volatile buffer once
-        if (v < min)
-            min = v;
-        if (v > max)
-            max = v;
-    }
-    return (uint32_t)(max - min) * VDD_CV / 255;
-}
-
-// Writes "X.YY Vpp"; out needs 9 chars
-void format_vpp(uint16_t cv, char* out) {
-    out[0] = '0' + cv / 100;
-    out[1] = '.';
-    out[2] = '0' + cv / 10 % 10;
-    out[3] = '0' + cv % 10;
-    memcpy(out + 4, " Vpp", 5); // 5 = includes the '\0'
-}
-
 void draw_stats(const scope_config_t* sc) {
     // Last shown values; start with an impossible frequency so the first
     // call always draws
     static uint32_t last_freq = UINT32_MAX;
-    static uint16_t last_vpp = 0;
+    static uint8_t last_span = 0;
 
     const uint32_t freq = measure_freq(sc->trigger_level);
-    const uint16_t vpp = measure_vpp_cv();
-    if (freq == last_freq && vpp == last_vpp) {
+    const uint8_t span = range(results, sizeof(results));
+    if (freq == last_freq && span == last_span) {
         return; // Nothing changed, skip the TWI transfer
     }
     last_freq = freq;
-    last_vpp = vpp;
+    last_span = span;
 
     // Build the whole line first so it is sent with one display_text
     char line[22]; // 21 chars fit on a line + '\0'
@@ -347,7 +349,8 @@ void draw_stats(const scope_config_t* sc) {
     while (n < 10) { // Vpp starts at char 10 (col 60)
         line[n++] = ' ';
     }
-    format_vpp(vpp, line + n); // Also writes the '\0'
+    format_volts(span, line + n);
+    memcpy(line + n + 4, " Vpp", 5); // 5 = includes the '\0'
     display_text(1, 0, line);
 }
 
