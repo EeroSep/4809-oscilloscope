@@ -14,15 +14,10 @@
 #define F_CPU 20000000UL // Set by init_clock(); needs VDD >= 4.5 V
 #include <util/delay.h>
 
-#include "characters.h"
-#include "ssd1306.h"
+#include "display.h"
 #include "twi.h"
 
 #define TWI_SCL_HZ 400000UL
-
-#define SCREEN_W 128
-#define SCREEN_H 64
-#define SIGNAL_H 48 // Pages 2-7, below the two text lines
 
 // Buttons on PORTD, active low
 #define BTN_LEFT PIN7_bm
@@ -33,7 +28,6 @@
 #define NO_TRIGGER 255 // For trig mode
 #define VDD_CV 500 // ADC reference (VDD) in hundredths of a volt; measure it
 
-static uint8_t signal_fb[SCREEN_W * SIGNAL_H / 8] = {0};
 volatile uint8_t results[255] = {0}; // Max for uint8_t indexes
 volatile uint8_t results_index = 0;
 volatile bool samples_taken = false;
@@ -154,127 +148,6 @@ uint8_t find_trigger(const uint8_t trigger_level, const uint8_t offset,
     return NO_TRIGGER;
 }
 
-void init_screen() {
-    static const uint8_t init_seq[] = {
-        // Most of this is copied from "Adafruit_SSD1306" library
-        SSD1306_CONTROL_COMMAND,
-        SSD1306_SET_DISPLAY_OFF,
-        SSD1306_SET_DISPLAY_CLOCK_DIVIDE,
-        0x80, // Same as adafruit library
-        SSD1306_SET_MULTIPLEX_RATIO,
-        SCREEN_H - 1,
-        SSD1306_SET_DISPLAY_OFFSET,
-        0x00,
-        SSD1306_SET_DISPLAY_START_LINE | 0,
-        SSD1306_CHARGE_PUMP_SETTING,
-        SSD1306_CHARGE_PUMP_SETTING_ENABLE,
-        SSD1306_SET_MEMORY_ADDRESSING_MODE,
-        SSD1306_SET_MEMORY_ADDRESSING_MODE_HORIZONTAL,
-        SSD1306_SET_SEGMENT_REMAP_REMAPPED,
-        SSD1306_SET_COM_OUTPUT_SCAN_REMAPPED,
-        SSD1306_SET_COM_PINS,
-        0x12,
-        SSD1306_SET_CONTRAST_CONTROL,
-        0xCF,
-        SSD1306_SET_PRECHARGE_PERIOD,
-        0xF1,
-        SSD1306_SET_VCOMH_DESELECT_LEVEL,
-        0x40,
-        SSD1306_ENTIRE_DISPLAY_RESUME,
-        SSD1306_SET_NORMAL_DISPLAY,
-        SSD1306_DEACTIVATE_SCROLL,
-        SSD1306_SET_COLUMN_ADDRESS,
-        0,
-        SCREEN_W - 1,
-        SSD1306_SET_PAGE_ADDRESS,
-        0,
-        SCREEN_H / 8 - 1,
-        SSD1306_SET_DISPLAY_ON,
-    };
-    twi_send(SSD1306_ADDR, init_seq, sizeof(init_seq));
-}
-
-void set_signal_pixel(uint8_t x, uint8_t y, bool on) {
-    if (x >= SCREEN_W || y >= SIGNAL_H) {
-        return;
-    }
-    // Datasheet 10.1.3 figure 10-1
-    uint16_t byte_index = (y / 8) * SCREEN_W + x;
-    uint8_t bit_index = y % 8;
-    if (on) {
-        signal_fb[byte_index] |= (1 << bit_index);
-    } else {
-        signal_fb[byte_index] &= ~(1 << bit_index);
-    }
-}
-
-void clear_signal_buffer() { memset(signal_fb, 0, sizeof(signal_fb)); }
-
-void clear_screen() {
-    static const uint8_t buf[] = {
-        SSD1306_CONTROL_COMMAND,
-        SSD1306_SET_COLUMN_ADDRESS,
-        0,
-        SCREEN_W - 1,
-        SSD1306_SET_PAGE_ADDRESS,
-        0,
-        SCREEN_H / 8 - 1,
-    };
-    twi_send(SSD1306_ADDR, buf, sizeof(buf));
-    twi_start(SSD1306_ADDR);
-    twi_write_byte(SSD1306_CONTROL_DATA);
-    for (uint16_t i = 0; i < SCREEN_W * SCREEN_H / 8; i++) {
-        twi_write_byte(0x00);
-    }
-    twi_stop();
-}
-
-void update_signal() {
-    static const uint8_t buf[] = {
-        SSD1306_CONTROL_COMMAND,
-        SSD1306_SET_COLUMN_ADDRESS,
-        0,
-        SCREEN_W - 1,
-        SSD1306_SET_PAGE_ADDRESS,
-        2,
-        SCREEN_H / 8 - 1,
-    };
-    twi_send(SSD1306_ADDR, buf, sizeof(buf));
-
-    twi_start(SSD1306_ADDR);
-    twi_write_byte(SSD1306_CONTROL_DATA);
-    twi_write(signal_fb, sizeof(signal_fb));
-    twi_stop();
-}
-
-void print_text(const uint8_t page, uint8_t col, const char* text) {
-    if (page > 1 || col > SCREEN_W - 6) {
-        return;
-    }
-    const uint8_t cmd[] = {SSD1306_CONTROL_COMMAND,
-                           SSD1306_SET_COLUMN_ADDRESS,
-                           col,
-                           SCREEN_W - 1,
-                           SSD1306_SET_PAGE_ADDRESS,
-                           page,
-                           page};
-    twi_send(SSD1306_ADDR, cmd, sizeof(cmd));
-    twi_start(SSD1306_ADDR);
-    twi_write_byte(SSD1306_CONTROL_DATA);
-    while (*text != '\0' && col <= SCREEN_W - 6) {
-        twi_write(get_glyph(*text), 5);
-        twi_write_byte(0x00); // 1 empty col
-        col += 6;
-        text++;
-    }
-    // Blank the rest of the line so a longer previous text doesn't remain
-    while (col < SCREEN_W) {
-        twi_write_byte(0x00);
-        col++;
-    }
-    twi_stop();
-}
-
 #define VALUE_COL 72 // 12 chars in, after the longest label
 
 void draw_setting(const scope_config_t* sc) {
@@ -312,10 +185,10 @@ void draw_setting(const scope_config_t* sc) {
     default:
         return;
     }
-    // Label first: print_text clears to the end of the line, then the value
+    // Label first: display_text clears to the end of the line, then the value
     // is written over the cleared part
-    print_text(0, 0, label);
-    print_text(0, VALUE_COL, value);
+    display_text(0, 0, label);
+    display_text(0, VALUE_COL, value);
 }
 
 void adjust_setting(scope_config_t* sc, int8_t dir) {
@@ -370,12 +243,12 @@ bool draw_signal_to_buffer(const scope_config_t* sc) {
         }
         trigger_point = sc->trigger_offset;
     }
-    clear_signal_buffer();
+    display_clear_graphics();
     const uint8_t start_index = trigger_point - sc->trigger_offset;
     uint8_t prev_y = 0;
     for (uint8_t i = 0; i < SCREEN_W; i++) {
         uint8_t value = results[i + start_index];
-        uint8_t y = (SIGNAL_H - 1) - (value * (SIGNAL_H - 1) / 255);
+        uint8_t y = (GRAPHICS_H - 1) - (value * (GRAPHICS_H - 1) / 255);
         if (i == 0) {
             prev_y = y;
         }
@@ -384,19 +257,19 @@ bool draw_signal_to_buffer(const scope_config_t* sc) {
         uint8_t y_min = (y < prev_y) ? y : prev_y;
         uint8_t y_max = (y > prev_y) ? y : prev_y;
         for (uint8_t j = y_min; j <= y_max; j++) {
-            set_signal_pixel(i, j, true);
+            display_set_pixel(i, j);
         }
         prev_y = y;
     }
     // Dotted vertical line at the trigger offset
-    for (uint8_t y = 0; y < SIGNAL_H; y += 2) {
-        set_signal_pixel(sc->trigger_offset, y, true);
+    for (uint8_t y = 0; y < GRAPHICS_H; y += 2) {
+        display_set_pixel(sc->trigger_offset, y);
     }
     // Dotted horizontal line at the trigger level, scaled like the waveform
     const uint8_t level_y =
-        (SIGNAL_H - 1) - (sc->trigger_level * (SIGNAL_H - 1) / 255);
+        (GRAPHICS_H - 1) - (sc->trigger_level * (GRAPHICS_H - 1) / 255);
     for (uint8_t x = 0; x < SCREEN_W; x += 2) {
-        set_signal_pixel(x, level_y, true);
+        display_set_pixel(x, level_y);
     }
     return true;
 }
@@ -459,7 +332,7 @@ void draw_stats(const scope_config_t* sc) {
     last_freq = freq;
     last_vpp = vpp;
 
-    // Build the whole line first so it is sent with one print_text
+    // Build the whole line first so it is sent with one display_text
     char line[22]; // 21 chars fit on a line + '\0'
     ultoa(freq, line, 10);
     uint8_t n = strlen(line);
@@ -469,20 +342,19 @@ void draw_stats(const scope_config_t* sc) {
         line[n++] = ' ';
     }
     format_vpp(vpp, line + n); // Also writes the '\0'
-    print_text(1, 0, line);
+    display_text(1, 0, line);
 }
 
 int main() {
     init_clock();
     init_gpio();
     twi_init(TWI_BAUD(F_CPU, TWI_SCL_HZ));
-    init_screen();
+    display_init();
     init_adc();
     init_TCA0();
     init_EVSYS();
     init_test_signal();
     sei();
-    clear_screen();
 
     scope_config_t config = {.current = SET_X_SCALE,
                              .x_scale_index = 1,
@@ -518,7 +390,7 @@ int main() {
         if (samples_taken) {
             samples_taken = false;
             if (draw_signal_to_buffer(&config)) {
-                update_signal();
+                display_flush();
                 draw_stats(&config);
                 if (config.trig_mode == TRIG_SINGLE) {
                     config.stopped = true; // Freeze after trigger captured
