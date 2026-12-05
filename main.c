@@ -403,6 +403,15 @@ bool draw_signal_to_buffer(const scope_config_t* sc) {
         }
         prev_y = y;
     }
+    // Dotted vertical line at the trigger offset
+    for (uint8_t y = 0; y < 48; y += 2) {
+        set_signal_pixel(sc->trigger_offset, y, true);
+    }
+    // Dotted horizontal line at the trigger level, scaled like the waveform
+    const uint8_t level_y = 47 - (sc->trigger_level * 47 / 255);
+    for (uint8_t x = 0; x < 128; x += 2) {
+        set_signal_pixel(x, level_y, true);
+    }
     return true;
 }
 
