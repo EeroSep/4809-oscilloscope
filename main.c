@@ -8,6 +8,7 @@
 #include <avr/interrupt.h>
 #include <avr/io.h>
 #include <avr/xmega.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #define F_CPU 20000000UL // Set by init_clock(); needs VDD >= 4.5 V
@@ -29,13 +30,13 @@
 #define BTN_ALL (BTN_LEFT | BTN_MIDDLE | BTN_RIGHT)
 
 #define NO_TRIGGER 255 // For trig mode
-#define VDD_CV 500     // ADC reference (VDD) in hundredths of a volt; measure it
+#define VDD_CV 500 // ADC reference (VDD) in hundredths of a volt; measure it
 
 static uint8_t framebuffer[1024] = {0}; // Whole screen
 static uint8_t signal_fb[768] = {0};    // pages 2-7 for signal
 volatile uint8_t results[256] = {0};
 volatile uint8_t results_index = 0;
-volatile uint8_t samples_taken = 0;
+volatile bool samples_taken = false;
 static const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
 
 typedef enum {
@@ -55,19 +56,19 @@ typedef struct {
     uint8_t x_scale_index;
     uint8_t trigger_level;
     uint8_t trigger_offset;
-    uint8_t rising_edge;
+    bool rising_edge;
     trig_mode_t trig_mode;
-    uint8_t stopped;
+    bool stopped;
 } scope_config_t;
 
-void set_pixel(uint8_t x, uint8_t y, uint8_t on);
+void set_pixel(uint8_t x, uint8_t y, bool on);
 
 ISR(ADC0_RESRDY_vect) {
     ADC0.INTFLAGS = ADC_RESRDY_bm;     // Clear the interrupt flag
     results[results_index] = ADC0.RES; // Read the ADC result
     results_index++;
     if (results_index >= 255) {
-        samples_taken = 1;
+        samples_taken = true;
         results_index = 0;
         TCA0.SINGLE.CTRLA &= ~TCA_SINGLE_ENABLE_bm;
     }
@@ -133,19 +134,19 @@ void set_horizontal_scale(uint8_t scale_ms) {
 void set_vertical_scale() {}
 
 uint8_t find_trigger(const uint8_t trigger_level, const uint8_t offset,
-                     const uint8_t rising_edge) {
-    uint8_t armed = 0;
+                     const bool rising_edge) {
+    bool armed = false;
     const uint8_t hysteresis = 5;
     for (uint8_t i = offset; i < sizeof(results) - (128 - offset); i++) {
         if (rising_edge) {
             if (results[i] <= trigger_level - hysteresis) {
-                armed = 1;
+                armed = true;
             } else if (armed && results[i] > trigger_level + hysteresis) {
                 return i;
             }
         } else {
             if (results[i] >= trigger_level + hysteresis) {
-                armed = 1;
+                armed = true;
             } else if (armed && results[i] < trigger_level - hysteresis) {
                 return i;
             }
@@ -194,7 +195,7 @@ void init_screen() {
     twi_send(SSD1306_ADDR, init_seq, sizeof(init_seq));
 }
 
-void set_pixel(uint8_t x, uint8_t y, uint8_t on) {
+void set_pixel(uint8_t x, uint8_t y, bool on) {
     if (x >= 128 || y >= 64) {
         return;
     }
@@ -208,7 +209,7 @@ void set_pixel(uint8_t x, uint8_t y, uint8_t on) {
     }
 }
 
-void set_signal_pixel(uint8_t x, uint8_t y, uint8_t on) {
+void set_signal_pixel(uint8_t x, uint8_t y, bool on) {
     if (x >= 128 || y >= 48) {
         return;
     }
@@ -375,12 +376,12 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
     draw_setting(sc);
 }
 
-uint8_t draw_signal_to_buffer(const scope_config_t* sc) {
+bool draw_signal_to_buffer(const scope_config_t* sc) {
     uint8_t trigger_point =
         find_trigger(sc->trigger_level, sc->trigger_offset, sc->rising_edge);
     if (trigger_point == NO_TRIGGER) {
         if (sc->trig_mode != TRIG_AUTO) {
-            return 0;
+            return false;
         }
         trigger_point = sc->trigger_offset;
     }
@@ -398,26 +399,30 @@ uint8_t draw_signal_to_buffer(const scope_config_t* sc) {
         uint8_t y_min = (y < prev_y) ? y : prev_y;
         uint8_t y_max = (y > prev_y) ? y : prev_y;
         for (uint8_t j = y_min; j <= y_max; j++) {
-            set_signal_pixel(i, j, 1);
+            set_signal_pixel(i, j, true);
         }
         prev_y = y;
     }
-    return 1;
+    return true;
 }
 
 uint32_t measure_freq(uint8_t level) {
     const uint8_t hysteresis = 5;
-    uint8_t armed = 0, count = 0, first = 0, last = 0;
+    bool armed = false;
+    uint8_t count = 0, first = 0, last = 0;
     for (uint8_t i = 0; i < 255; i++) {
-        if (results[i] <= level - hysteresis) armed = 1;
+        if (results[i] <= level - hysteresis)
+            armed = true;
         else if (armed && results[i] > level + hysteresis) {
-            armed = 0;
-            if (count == 0) first = i;
+            armed = false;
+            if (count == 0)
+                first = i;
             last = i;
             count++;
         }
     }
-    if (count < 2) return 0; // less than one full period visible
+    if (count < 2)
+        return 0; // less than one full period visible
     // (count-1) periods took (last-first) samples, each (PER+1)/F_CPU seconds
     uint32_t ticks = (uint32_t)(last - first) * (TCA0.SINGLE.PER + 1);
     return F_CPU * (count - 1) / ticks;
@@ -428,8 +433,10 @@ uint16_t measure_vpp_cv(void) {
     uint8_t min = 255, max = 0;
     for (uint8_t i = 0; i < 255; i++) {
         uint8_t v = results[i]; // Read the volatile buffer once
-        if (v < min) min = v;
-        if (v > max) max = v;
+        if (v < min)
+            min = v;
+        if (v > max)
+            max = v;
     }
     return (uint32_t)(max - min) * VDD_CV / 255;
 }
@@ -468,7 +475,7 @@ void draw_stats(const scope_config_t* sc) {
     }
     format_vpp(vpp, line + n); // Also writes the '\0'
     print_text(1, 0, line);
-} 
+}
 
 int main() {
     init_clock();
@@ -487,15 +494,15 @@ int main() {
                              .x_scale_index = 0,
                              .trigger_level = 128,
                              .trigger_offset = 32,
-                             .rising_edge = 1,
+                             .rising_edge = true,
                              .trig_mode = TRIG_AUTO,
-                             .stopped = 0};
+                             .stopped = false};
 
     set_horizontal_scale(x_scale_ms[config.x_scale_index]);
 
     uint8_t prev_buttons = BTN_ALL; // All released
     draw_setting(&config);
-    while (1) {
+    while (true) {
         uint8_t buttons = PORTD.IN & BTN_ALL;
         if (buttons != prev_buttons) {
             uint8_t pressed = prev_buttons & ~buttons; // High to low
@@ -515,12 +522,12 @@ int main() {
         }
 
         if (samples_taken) {
-            samples_taken = 0;
+            samples_taken = false;
             if (draw_signal_to_buffer(&config)) {
                 update_signal();
                 draw_stats(&config);
                 if (config.trig_mode == TRIG_SINGLE) {
-                    config.stopped = 1; // Freeze after trigger captured
+                    config.stopped = true; // Freeze after trigger captured
                     config.current = SET_STOP;
                     draw_setting(&config);
                 }
