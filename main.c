@@ -6,11 +6,13 @@
 
 #include <avr/interrupt.h>
 #include <avr/io.h>
+#include <avr/xmega.h>
 #include <string.h>
-#define F_CPU 3333333UL
+#define F_CPU 20000000UL // Set by init_clock(); needs VDD >= 4.5 V
 #include <util/delay.h>
 
 #define SSD1306_ADDR 0x3C
+#define TWI_SCL_HZ 400000UL
 
 #define SCREEN_W 128
 #define SCREEN_H 64
@@ -41,12 +43,17 @@ ISR(ADC0_RESRDY_vect) {
     }
 }
 
+void init_clock() {
+    // Run from the 20 MHz oscillator undivided (the default divides by 6)
+    _PROTECTED_WRITE(CLKCTRL.MCLKCTRLB, 0);
+}
+
 void init_adc() {
-    ADC0.CTRLA = ADC_RESSEL_8BIT_gc;   // Set resolution to 8 bits
-    ADC0.CTRLC = ADC_REFSEL_VDDREF_gc; // Set reference voltage to VDD
-    ADC0.CTRLC |= ADC_PRESC_DIV4_gc;   // Set prescaler to divide by 4
-    ADC0.MUXPOS = ADC_MUXPOS_AIN0_gc;  // Select input channel AIN0, pin PD0
-    ADC0.EVCTRL = ADC_STARTEI_bm;      // Enable event system start trigger
+    ADC0.CTRLA = ADC_RESSEL_8BIT_gc;
+    ADC0.CTRLC = ADC_REFSEL_VDDREF_gc;
+    ADC0.CTRLC |= ADC_PRESC_DIV16_gc; // 1.25 MHz, max is 2 MHz at 8 bits
+    ADC0.MUXPOS = ADC_MUXPOS_AIN0_gc; // Select input channel AIN0, pin PD0
+    ADC0.EVCTRL = ADC_STARTEI_bm;     // Enable event system start trigger
     ADC0.INTCTRL = ADC_RESRDY_bm;
     ADC0.CTRLA |= ADC_ENABLE_bm;
 }
@@ -54,7 +61,7 @@ void init_adc() {
 void init_TCA0() {
     TCA0.SINGLE.CTRLA =
         TCA_SINGLE_CLKSEL_DIV1_gc; // Set clock source to system clock
-    TCA0.SINGLE.PER = 33330;       // Set period for 10ms overflow
+    // Period is set by set_horizontal_scale()
     TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm; // Enable the timer
 }
 
@@ -121,7 +128,8 @@ void init_screen() {
 
 void twi_init() {
     // TWI0_CTRLA = TWI_SDAHOLD_500NS_gc; // ?
-    TWI0.MBAUD = 0;
+    // f_SCL = F_CPU / (10 + 2 * MBAUD), ignoring rise time
+    TWI0.MBAUD = (F_CPU / TWI_SCL_HZ - 10) / 2;
 
     TWI0_MCTRLA = TWI_ENABLE_bm;
     TWI0.MSTATUS = TWI_BUSSTATE_IDLE_gc;
@@ -215,6 +223,7 @@ void update_signal() {
 }
 
 int main() {
+    init_clock();
     init_gpio();
     twi_init();
     init_screen();
