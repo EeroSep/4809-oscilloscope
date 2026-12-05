@@ -13,6 +13,7 @@
 #include <util/delay.h>
 
 #include "ssd1306.h"
+#include "twi.h"
 
 #define TWI_SCL_HZ 400000UL
 
@@ -32,7 +33,6 @@ volatile uint8_t results_index = 0;
 volatile uint8_t samples_taken = 0;
 
 void set_pixel(uint8_t x, uint8_t y, uint8_t on);
-void twi_send(const uint8_t addr, const uint8_t* data, uint16_t count);
 
 ISR(ADC0_RESRDY_vect) {
     ADC0.INTFLAGS = ADC_RESRDY_bm;     // Clear the interrupt flag
@@ -157,30 +157,6 @@ void init_screen() {
     twi_send(SSD1306_ADDR, init_seq, sizeof(init_seq));
 }
 
-void twi_init() {
-    // TWI0_CTRLA = TWI_SDAHOLD_500NS_gc; // ?
-    // f_SCL = F_CPU / (10 + 2 * MBAUD), ignoring rise time
-    TWI0.MBAUD = (F_CPU / TWI_SCL_HZ - 10) / 2;
-
-    TWI0_MCTRLA = TWI_ENABLE_bm;
-    TWI0.MSTATUS = TWI_BUSSTATE_IDLE_gc;
-}
-
-// 3C and 3D
-void twi_send(const uint8_t addr, const uint8_t* data, uint16_t count) {
-    TWI0_MADDR = addr << 1;
-
-    while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
-    }
-
-    for (uint16_t i = 0; i < count; i++) {
-        TWI0_MDATA = data[i];
-        while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
-        }
-    }
-    TWI0_MCTRLB |= TWI_MCMD_STOP_gc;
-}
-
 void set_pixel(uint8_t x, uint8_t y, uint8_t on) {
     if (x >= 128 || y >= 64) {
         return;
@@ -224,21 +200,10 @@ void update_screen() {
         SCREEN_H / 8 - 1,
     };
     twi_send(SSD1306_ADDR, buf, sizeof(buf));
-    TWI0_MADDR = SSD1306_ADDR << 1;
-
-    while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
-    }
-
-    TWI0_MDATA = SSD1306_CONTROL_DATA;
-    while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
-    }
-
-    for (uint16_t i = 0; i < sizeof(framebuffer); i++) {
-        TWI0_MDATA = framebuffer[i];
-        while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
-        }
-    }
-    TWI0_MCTRLB |= TWI_MCMD_STOP_gc;
+    twi_start(SSD1306_ADDR);
+    twi_write_byte(SSD1306_CONTROL_DATA);
+    twi_write(framebuffer, sizeof(framebuffer));
+    twi_stop();
 }
 
 void update_signal() {
@@ -253,18 +218,10 @@ void update_signal() {
     };
     twi_send(SSD1306_ADDR, buf, sizeof(buf));
 
-    TWI0_MADDR = SSD1306_ADDR << 1;
-    while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
-    }
-    TWI0_MDATA = SSD1306_CONTROL_DATA;
-    while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
-    }
-    for (uint16_t i = 0; i < sizeof(signal_fb); i++) {
-        TWI0_MDATA = signal_fb[i];
-        while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
-        }
-    }
-    TWI0_MCTRLB |= TWI_MCMD_STOP_gc;
+    twi_start(SSD1306_ADDR);
+    twi_write_byte(SSD1306_CONTROL_DATA);
+    twi_write(signal_fb, sizeof(signal_fb));
+    twi_stop();
 }
 
 // Classic 5x7 font. One byte per column, LSB = top row (same layout as the
@@ -294,7 +251,7 @@ static const uint8_t chars[][5] = {
 int main() {
     init_clock();
     init_gpio();
-    twi_init();
+    twi_init(TWI_BAUD(F_CPU, TWI_SCL_HZ));
     init_screen();
     init_adc();
     init_TCA0();
