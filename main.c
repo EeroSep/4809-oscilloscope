@@ -12,6 +12,7 @@
 #define F_CPU 20000000UL // Set by init_clock(); needs VDD >= 4.5 V
 #include <util/delay.h>
 
+#include "characters.h"
 #include "ssd1306.h"
 #include "twi.h"
 
@@ -224,29 +225,28 @@ void update_signal() {
     twi_stop();
 }
 
-// Classic 5x7 font. One byte per column, LSB = top row (same layout as the
-// SSD1306 pages, so a glyph can be copied straight into the framebuffer).
-static const char char_map[] = "0123456789 uksHzVp";
-static const uint8_t chars[][5] = {
-    {0x3E, 0x51, 0x49, 0x45, 0x3E}, // 0
-    {0x00, 0x42, 0x7F, 0x40, 0x00}, // 1
-    {0x42, 0x61, 0x51, 0x49, 0x46}, // 2
-    {0x21, 0x41, 0x45, 0x4B, 0x31}, // 3
-    {0x18, 0x14, 0x12, 0x7F, 0x10}, // 4
-    {0x27, 0x45, 0x45, 0x45, 0x39}, // 5
-    {0x3C, 0x4A, 0x49, 0x49, 0x30}, // 6
-    {0x01, 0x71, 0x09, 0x05, 0x03}, // 7
-    {0x36, 0x49, 0x49, 0x49, 0x36}, // 8
-    {0x06, 0x49, 0x49, 0x29, 0x1E}, // 9
-    {0x00, 0x00, 0x00, 0x00, 0x00}, // (space)
-    {0x3C, 0x40, 0x40, 0x20, 0x7C}, // u
-    {0x7F, 0x10, 0x28, 0x44, 0x00}, // k
-    {0x48, 0x54, 0x54, 0x54, 0x20}, // s
-    {0x7F, 0x08, 0x08, 0x08, 0x7F}, // H
-    {0x44, 0x64, 0x54, 0x4C, 0x44}, // z
-    {0x1F, 0x20, 0x40, 0x20, 0x1F}, // V
-    {0x7C, 0x14, 0x14, 0x14, 0x08}, // p
-};
+void print_text(const uint8_t page, uint8_t col, const char* text) {
+    if (page > 1 || col > SCREEN_W - 6) {
+        return;
+    }
+    const uint8_t cmd[] = {SSD1306_CONTROL_COMMAND,
+                           SSD1306_SET_COLUMN_ADDRESS,
+                           col,
+                           SCREEN_W - 1,
+                           SSD1306_SET_PAGE_ADDRESS,
+                           page,
+                           page};
+    twi_send(SSD1306_ADDR, cmd, sizeof(cmd));
+    twi_start(SSD1306_ADDR);
+    twi_write_byte(SSD1306_CONTROL_DATA);
+    while (*text != '\0' && col <= SCREEN_W - 6) {
+        twi_write(get_glyph(*text), 5);
+        twi_write_byte(0x00); // 1 empty col
+        col += 6;
+        text++;
+    }
+    twi_stop();
+}
 
 int main() {
     init_clock();
@@ -269,7 +269,7 @@ int main() {
     set_horizontal_scale(x_scale_ms[x_scale_index]);
 
     uint8_t prev_buttons = BTN_ALL; // All released
-
+    print_text(0, 0, "012345 Hz");  // test print
     while (1) {
         uint8_t buttons = PORTD.IN & BTN_ALL;
         if (buttons != prev_buttons) {
