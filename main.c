@@ -10,10 +10,10 @@
 #include <avr/xmega.h>
 #include <string.h>
 #define F_CPU 20000000UL // Set by init_clock(); needs VDD >= 4.5 V
-#include "commands.h"
 #include <util/delay.h>
 
-#define SSD1306_ADDR 0x3C
+#include "ssd1306.h"
+
 #define TWI_SCL_HZ 400000UL
 
 #define SCREEN_W 128
@@ -120,39 +120,40 @@ uint8_t find_rising_trigger(const uint8_t trigger_level, const uint8_t offset) {
 void init_screen() {
     static const uint8_t init_seq[] = {
         // Most of this is copied from "Adafruit_SSD1306" library
-        CONTROL_BYTE,
-        SET_DISPLAY_OFF,
-        SET_CLK_DIV_RATIO,
-        0x80, // same as adafruit library
-        SET_MULTIPLEX_RATIO,
-        0x3F, // Height - 1
-        SET_OFFSET,
+        SSD1306_CONTROL_COMMAND,
+        SSD1306_SET_DISPLAY_OFF,
+        SSD1306_SET_DISPLAY_CLOCK_DIVIDE,
+        0x80, // Same as adafruit library
+        SSD1306_SET_MULTIPLEX_RATIO,
+        SCREEN_H - 1,
+        SSD1306_SET_DISPLAY_OFFSET,
         0x00,
-        SET_START_LINE,
-        CHARGE_PUMP_SETTING,
-        0x14,
-        SET_MEMORY_ADDRESS_MODE,
-        0x00, // 0 = horizontal
-        SET_SEGMENT_REMAP,
-        SET_COM_SCAN_DIR,
-        SET_COM_PINS,
+        SSD1306_SET_DISPLAY_START_LINE | 0,
+        SSD1306_CHARGE_PUMP_SETTING,
+        SSD1306_CHARGE_PUMP_SETTING_ENABLE,
+        SSD1306_SET_MEMORY_ADDRESSING_MODE,
+        SSD1306_SET_MEMORY_ADDRESSING_MODE_HORIZONTAL,
+        SSD1306_SET_SEGMENT_REMAP_REMAPPED,
+        SSD1306_SET_COM_OUTPUT_SCAN_REMAPPED,
+        SSD1306_SET_COM_PINS,
         0x12,
-        SET_CONTRAST_CONTROL,
+        SSD1306_SET_CONTRAST_CONTROL,
         0xCF,
-        SET_PRECHARGE_PERIOD,
+        SSD1306_SET_PRECHARGE_PERIOD,
         0xF1,
-        SET_VCOMH_DESELECT,
+        SSD1306_SET_VCOMH_DESELECT_LEVEL,
         0x40,
-        DISPLAY_ALL_ON_RESUME,
-        SET_NORMAL_DISPLAY,
-        DEACTIVATE_SCROLL,
-        SET_COLUMN_ADDRESS,
-        0x00,
-        0x7F,
-        SET_PAGE_ADDRESS,
-        0x00,
-        0x07,
-        SET_DISPLAY_ON};
+        SSD1306_ENTIRE_DISPLAY_RESUME,
+        SSD1306_SET_NORMAL_DISPLAY,
+        SSD1306_DEACTIVATE_SCROLL,
+        SSD1306_SET_COLUMN_ADDRESS,
+        0,
+        SCREEN_W - 1,
+        SSD1306_SET_PAGE_ADDRESS,
+        0,
+        SCREEN_H / 8 - 1,
+        SSD1306_SET_DISPLAY_ON,
+    };
     twi_send(SSD1306_ADDR, init_seq, sizeof(init_seq));
 }
 
@@ -213,16 +214,22 @@ void clear_buffer() { memset(framebuffer, 0, sizeof(framebuffer)); }
 void clear_signal_buffer() { memset(signal_fb, 0, sizeof(signal_fb)); }
 
 void update_screen() {
-    static const uint8_t buf[] = {CONTROL_BYTE, SET_COLUMN_ADDRESS, 0x00,
-                                  0x7F,         SET_PAGE_ADDRESS,   0x00,
-                                  0x07}; // page 0-7, column 0-127
+    static const uint8_t buf[] = {
+        SSD1306_CONTROL_COMMAND,
+        SSD1306_SET_COLUMN_ADDRESS,
+        0,
+        SCREEN_W - 1,
+        SSD1306_SET_PAGE_ADDRESS,
+        0,
+        SCREEN_H / 8 - 1,
+    };
     twi_send(SSD1306_ADDR, buf, sizeof(buf));
     TWI0_MADDR = SSD1306_ADDR << 1;
 
     while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
     }
 
-    TWI0_MDATA = 0x40; // Control byte for data
+    TWI0_MDATA = SSD1306_CONTROL_DATA;
     while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
     }
 
@@ -235,15 +242,21 @@ void update_screen() {
 }
 
 void update_signal() {
-    static const uint8_t buf[] = {CONTROL_BYTE, SET_COLUMN_ADDRESS, 0x00,
-                                  0x7F,         SET_PAGE_ADDRESS,   0x02,
-                                  0x07}; // page 2-7, column 0-127
+    static const uint8_t buf[] = {
+        SSD1306_CONTROL_COMMAND,
+        SSD1306_SET_COLUMN_ADDRESS,
+        0,
+        SCREEN_W - 1,
+        SSD1306_SET_PAGE_ADDRESS,
+        2,
+        SCREEN_H / 8 - 1,
+    };
     twi_send(SSD1306_ADDR, buf, sizeof(buf));
 
     TWI0_MADDR = SSD1306_ADDR << 1;
     while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
     }
-    TWI0_MDATA = 0x40; // Control byte for data
+    TWI0_MDATA = SSD1306_CONTROL_DATA;
     while ((TWI0_MSTATUS & TWI_WIF_bm) == 0) {
     }
     for (uint16_t i = 0; i < sizeof(signal_fb); i++) {
