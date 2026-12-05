@@ -131,21 +131,21 @@ void set_vertical_scale() {}
 
 uint8_t find_trigger(const uint8_t trigger_level, const uint8_t offset,
                      const uint8_t rising_edge) {
-    uint8_t under_threshold = 0;
+    uint8_t armed = 0;
     const uint8_t hysteresis = 5;
     for (uint8_t i = offset; i < sizeof(results) - (128 - offset); i++) {
         if (rising_edge) {
             if (results[i] <= trigger_level - hysteresis) {
-                under_threshold = 1;
-            } else if (under_threshold &&
+                armed = 1;
+            } else if (armed &&
                        results[i] > trigger_level + hysteresis) {
                 return i;
             }
         } else {
-            if (results[i] <= trigger_level - hysteresis) {
-                under_threshold = 1;
-            } else if (under_threshold &&
-                       results[i] > trigger_level + hysteresis) {
+            if (results[i] >= trigger_level + hysteresis) {
+                armed = 1;
+            } else if (armed &&
+                       results[i] < trigger_level - hysteresis) {
                 return i;
             }
         }
