@@ -49,7 +49,7 @@ typedef struct {
     setting_t current;
     uint8_t x_scale_index;
     uint8_t trigger_level;
-    uint8_t trigger_offset;
+    int8_t trigger_offset; // Trigger column relative to screen centre
     bool rising_edge;
     trig_mode_t trig_mode;
     bool stopped;
@@ -148,6 +148,11 @@ uint8_t find_trigger(const uint8_t trigger_level, const uint8_t offset,
     return NO_TRIGGER;
 }
 
+// Screen column of the trigger point
+static uint8_t trigger_x(const scope_config_t* sc) {
+    return SCREEN_W / 2 + sc->trigger_offset;
+}
+
 #define VALUE_COL 72 // 12 chars in, after the longest label
 
 void draw_setting(const scope_config_t* sc) {
@@ -168,7 +173,7 @@ void draw_setting(const scope_config_t* sc) {
         break;
     case SET_TRIG_OFFSET:
         label = "TRIG OFFSET";
-        utoa(sc->trigger_offset, num, 10);
+        itoa(sc->trigger_offset, num, 10);
         break;
     case SET_TRIG_EDGE:
         label = "TRIG EDGE";
@@ -211,7 +216,7 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
     case SET_TRIG_OFFSET: {
         // Trigger point must stay inside the 128 px window
         int16_t new_offset = sc->trigger_offset + 2 * dir;
-        if (new_offset >= 0 && new_offset <= SCREEN_W - 1) {
+        if (new_offset >= -SCREEN_W / 2 && new_offset <= SCREEN_W / 2 - 1) {
             sc->trigger_offset = new_offset;
         }
         break;
@@ -235,16 +240,17 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
 }
 
 bool draw_signal_to_buffer(const scope_config_t* sc) {
+    const uint8_t trigger_col = trigger_x(sc);
     uint8_t trigger_point =
-        find_trigger(sc->trigger_level, sc->trigger_offset, sc->rising_edge);
+        find_trigger(sc->trigger_level, trigger_col, sc->rising_edge);
     if (trigger_point == NO_TRIGGER) {
         if (sc->trig_mode != TRIG_AUTO) {
             return false;
         }
-        trigger_point = sc->trigger_offset;
+        trigger_point = trigger_col;
     }
     display_clear_graphics();
-    const uint8_t start_index = trigger_point - sc->trigger_offset;
+    const uint8_t start_index = trigger_point - trigger_col;
     uint8_t prev_y = 0;
     for (uint8_t i = 0; i < SCREEN_W; i++) {
         uint8_t value = results[i + start_index];
@@ -263,7 +269,7 @@ bool draw_signal_to_buffer(const scope_config_t* sc) {
     }
     // Dotted vertical line at the trigger offset
     for (uint8_t y = 0; y < GRAPHICS_H; y += 2) {
-        display_set_pixel(sc->trigger_offset, y);
+        display_set_pixel(trigger_col, y);
     }
     // Dotted horizontal line at the trigger level, scaled like the waveform
     const uint8_t level_y =
@@ -359,7 +365,7 @@ int main() {
     scope_config_t config = {.current = SET_X_SCALE,
                              .x_scale_index = 1,
                              .trigger_level = 128,
-                             .trigger_offset = 63,
+                             .trigger_offset = 0,
                              .rising_edge = true,
                              .trig_mode = TRIG_AUTO,
                              .stopped = false};
