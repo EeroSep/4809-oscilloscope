@@ -22,6 +22,7 @@
 
 #define SCREEN_W 128
 #define SCREEN_H 64
+#define SIGNAL_H 48 // Pages 2-7, below the two text lines
 
 // Buttons on PORTD, active low
 #define BTN_LEFT PIN7_bm
@@ -32,8 +33,8 @@
 #define NO_TRIGGER 255 // For trig mode
 #define VDD_CV 500 // ADC reference (VDD) in hundredths of a volt; measure it
 
-static uint8_t signal_fb[768] = {0}; // pages 2-7 for signal
-volatile uint8_t results[256] = {0};
+static uint8_t signal_fb[SCREEN_W * SIGNAL_H / 8] = {0};
+volatile uint8_t results[255] = {0}; // Max for uint8_t indexes
 volatile uint8_t results_index = 0;
 volatile bool samples_taken = false;
 static const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
@@ -64,7 +65,7 @@ ISR(ADC0_RESRDY_vect) {
     ADC0.INTFLAGS = ADC_RESRDY_bm;     // Clear the interrupt flag
     results[results_index] = ADC0.RES; // Read the ADC result
     results_index++;
-    if (results_index >= 255) {
+    if (results_index >= sizeof(results)) {
         samples_taken = true;
         results_index = 0;
         TCA0.SINGLE.CTRLA &= ~TCA_SINGLE_ENABLE_bm;
@@ -134,7 +135,8 @@ uint8_t find_trigger(const uint8_t trigger_level, const uint8_t offset,
                      const bool rising_edge) {
     bool armed = false;
     const uint8_t hysteresis = 5;
-    for (uint8_t i = offset; i < sizeof(results) - (128 - offset); i++) {
+    // Stop where the window drawn from this trigger would run past the end
+    for (uint8_t i = offset; i <= sizeof(results) - SCREEN_W + offset; i++) {
         if (rising_edge) {
             if (results[i] <= trigger_level - hysteresis) {
                 armed = true;
@@ -193,11 +195,11 @@ void init_screen() {
 }
 
 void set_signal_pixel(uint8_t x, uint8_t y, bool on) {
-    if (x >= 128 || y >= 48) {
+    if (x >= SCREEN_W || y >= SIGNAL_H) {
         return;
     }
     // Datasheet 10.1.3 figure 10-1
-    uint16_t byte_index = (y / 8) * 128 + x;
+    uint16_t byte_index = (y / 8) * SCREEN_W + x;
     uint8_t bit_index = y % 8;
     if (on) {
         signal_fb[byte_index] |= (1 << bit_index);
@@ -336,7 +338,7 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
     case SET_TRIG_OFFSET: {
         // Trigger point must stay inside the 128 px window
         int16_t new_offset = sc->trigger_offset + 2 * dir;
-        if (new_offset >= 0 && new_offset <= 127) {
+        if (new_offset >= 0 && new_offset <= SCREEN_W - 1) {
             sc->trigger_offset = new_offset;
         }
         break;
@@ -371,9 +373,9 @@ bool draw_signal_to_buffer(const scope_config_t* sc) {
     clear_signal_buffer();
     const uint8_t start_index = trigger_point - sc->trigger_offset;
     uint8_t prev_y = 0;
-    for (uint8_t i = 0; i < 128; i++) {
+    for (uint8_t i = 0; i < SCREEN_W; i++) {
         uint8_t value = results[i + start_index];
-        uint8_t y = 47 - (value * 47 / 255);
+        uint8_t y = (SIGNAL_H - 1) - (value * (SIGNAL_H - 1) / 255);
         if (i == 0) {
             prev_y = y;
         }
@@ -387,12 +389,13 @@ bool draw_signal_to_buffer(const scope_config_t* sc) {
         prev_y = y;
     }
     // Dotted vertical line at the trigger offset
-    for (uint8_t y = 0; y < 48; y += 2) {
+    for (uint8_t y = 0; y < SIGNAL_H; y += 2) {
         set_signal_pixel(sc->trigger_offset, y, true);
     }
     // Dotted horizontal line at the trigger level, scaled like the waveform
-    const uint8_t level_y = 47 - (sc->trigger_level * 47 / 255);
-    for (uint8_t x = 0; x < 128; x += 2) {
+    const uint8_t level_y =
+        (SIGNAL_H - 1) - (sc->trigger_level * (SIGNAL_H - 1) / 255);
+    for (uint8_t x = 0; x < SCREEN_W; x += 2) {
         set_signal_pixel(x, level_y, true);
     }
     return true;
@@ -402,7 +405,7 @@ uint32_t measure_freq(uint8_t level) {
     const uint8_t hysteresis = 5;
     bool armed = false;
     uint8_t count = 0, first = 0, last = 0;
-    for (uint8_t i = 0; i < 255; i++) {
+    for (uint8_t i = 0; i < sizeof(results); i++) {
         if (results[i] <= level - hysteresis)
             armed = true;
         else if (armed && results[i] > level + hysteresis) {
@@ -423,7 +426,7 @@ uint32_t measure_freq(uint8_t level) {
 // Peak-to-peak voltage in hundredths of a volt (0..VDD_CV)
 uint16_t measure_vpp_cv(void) {
     uint8_t min = 255, max = 0;
-    for (uint8_t i = 0; i < 255; i++) {
+    for (uint8_t i = 0; i < sizeof(results); i++) {
         uint8_t v = results[i]; // Read the volatile buffer once
         if (v < min)
             min = v;
