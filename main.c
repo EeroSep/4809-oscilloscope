@@ -11,6 +11,7 @@
 #include <string.h>
 #define F_CPU 20000000UL // Set by init_clock(); needs VDD >= 4.5 V
 #include <util/delay.h>
+#include "commands.h"
 
 #define SSD1306_ADDR 0x3C
 #define TWI_SCL_HZ 400000UL
@@ -119,26 +120,26 @@ uint8_t find_rising_trigger(const uint8_t trigger_level, const uint8_t offset) {
 void init_screen() {
     static const uint8_t init_seq[] = {
         // Most of this is copied from "Adafruit_SSD1306" library
-        0x00,       // Co = 0, D/C# = 0 control byte
-        0xAE,       // Display off
-        0xD5, 0x80, // Set display clock divide ratio. same as adafruit library
-        0xA8, 0x3F, // Set multiplex ratio. Height - 1
-        0xD3, 0x00, // Set display offset
-        0x40,       // Set start line at 0
-        0x8D, 0x14, // Enable charge pump
-        0x20, 0x00, // Set memory addressing mode to horizontal
-        0xA1,       // Set segment re-map
-        0xC8,       // Set COM output scan direction
-        0xDA, 0x12, // Set COM pins
-        0x81, 0xCF, // Set contrast control
-        0xD9, 0xF1, // Set pre-charge period
-        0xDB, 0x40, // Set VCOMH
-        0xA4,       // Display from RAM
-        0xA6,       // Set normal display
-        0x2E,       // Deactivate scroll
-        0x21, 0x00, 0x7F, // Set column address 0-127
-        0x22, 0x00, 0x07, // Set page address 0-7
-        0xAF              // Display on
+        CONTROL_BYTE,      
+        SET_DISPLAY_OFF,      
+        SET_CLK_DIV_RATIO, 0x80,    // same as adafruit library
+        SET_MULTIPLEX_RATIO, 0x3F,  // Height - 1
+        SET_OFFSET, 0x00, 
+        SET_START_LINE,
+        CHARGE_PUMP_SETTING, 0x14,
+        SET_MEMORY_ADDRESS_MODE, 0x00, // 0 = horizontal
+        SET_SEGMENT_REMAP,
+        SET_COM_SCAN_DIR,
+        SET_COM_PINS, 0x12, 
+        SET_CONTRAST_CONTROL, 0xCF,
+        SET_PRECHARGE_PERIOD, 0xF1, 
+        SET_VCOMH_DESELECT, 0x40, 
+        DISPLAY_ALL_ON_RESUME,
+        SET_NORMAL_DISPLAY,
+        DEACTIVATE_SCROLL,
+        SET_COLUMN_ADDRESS, 0x00, 0x7F,
+        SET_PAGE_ADDRESS, 0x00, 0x07,
+        SET_DISPLAY_ON
     };
     twi_send(SSD1306_ADDR, init_seq, sizeof(init_seq));
 }
@@ -200,8 +201,8 @@ void clear_buffer() { memset(framebuffer, 0, sizeof(framebuffer)); }
 void clear_signal_buffer() { memset(signal_fb, 0, sizeof(signal_fb)); }
 
 void update_screen() {
-    static const uint8_t buf[] = {0x00, 0x21, 0x00, 0x7F,
-                                  0x22, 0x00, 0x07}; // page 0-7, column 0-127
+    static const uint8_t buf[] = {CONTROL_BYTE, SET_COLUMN_ADDRESS, 0x00, 0x7F,
+                                  SET_PAGE_ADDRESS, 0x00, 0x07}; // page 0-7, column 0-127
     twi_send(SSD1306_ADDR, buf, sizeof(buf));
     TWI0_MADDR = SSD1306_ADDR << 1;
 
@@ -221,8 +222,8 @@ void update_screen() {
 }
 
 void update_signal() {
-    static const uint8_t buf[] = {0x00, 0x21, 0x00, 0x7F,
-                                  0x22, 0x02, 0x07}; // page 2-7, column 0-127
+    static const uint8_t buf[] = {CONTROL_BYTE, SET_COLUMN_ADDRESS, 0x00, 0x7F,
+                                  SET_PAGE_ADDRESS, 0x02, 0x07}; // page 2-7, column 0-127
     twi_send(SSD1306_ADDR, buf, sizeof(buf));
 
     TWI0_MADDR = SSD1306_ADDR << 1;
@@ -238,6 +239,31 @@ void update_signal() {
     }
     TWI0_MCTRLB |= TWI_MCMD_STOP_gc;
 }
+
+// Classic 5x7 font. One byte per column, LSB = top row (same layout as the
+// SSD1306 pages, so a glyph can be copied straight into the framebuffer).
+static const char char_map[] = "0123456789 uksHzVp";
+static const uint8_t chars[][5] = {
+    {0x3E, 0x51, 0x49, 0x45, 0x3E}, // 0
+    {0x00, 0x42, 0x7F, 0x40, 0x00}, // 1
+    {0x42, 0x61, 0x51, 0x49, 0x46}, // 2
+    {0x21, 0x41, 0x45, 0x4B, 0x31}, // 3
+    {0x18, 0x14, 0x12, 0x7F, 0x10}, // 4
+    {0x27, 0x45, 0x45, 0x45, 0x39}, // 5
+    {0x3C, 0x4A, 0x49, 0x49, 0x30}, // 6
+    {0x01, 0x71, 0x09, 0x05, 0x03}, // 7
+    {0x36, 0x49, 0x49, 0x49, 0x36}, // 8
+    {0x06, 0x49, 0x49, 0x29, 0x1E}, // 9
+    {0x00, 0x00, 0x00, 0x00, 0x00}, // (space)
+    {0x3C, 0x40, 0x40, 0x20, 0x7C}, // u
+    {0x7F, 0x10, 0x28, 0x44, 0x00}, // k
+    {0x48, 0x54, 0x54, 0x54, 0x20}, // s
+    {0x7F, 0x08, 0x08, 0x08, 0x7F}, // H
+    {0x44, 0x64, 0x54, 0x4C, 0x44}, // z
+    {0x1F, 0x20, 0x40, 0x20, 0x1F}, // V
+    {0x7C, 0x14, 0x14, 0x14, 0x08}, // p
+};
+
 
 int main() {
     init_clock();
