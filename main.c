@@ -28,6 +28,8 @@
 #define BTN_RIGHT PIN5_bm
 #define BTN_ALL (BTN_LEFT | BTN_MIDDLE | BTN_RIGHT)
 
+#define NO_TRIGGER 255 // For trig mode
+
 static uint8_t framebuffer[1024] = {0}; // Whole screen
 static uint8_t signal_fb[768] = {0};    // pages 1-6 for signal?
 volatile uint8_t results[256] = {0};
@@ -137,20 +139,18 @@ uint8_t find_trigger(const uint8_t trigger_level, const uint8_t offset,
         if (rising_edge) {
             if (results[i] <= trigger_level - hysteresis) {
                 armed = 1;
-            } else if (armed &&
-                       results[i] > trigger_level + hysteresis) {
+            } else if (armed && results[i] > trigger_level + hysteresis) {
                 return i;
             }
         } else {
             if (results[i] >= trigger_level + hysteresis) {
                 armed = 1;
-            } else if (armed &&
-                       results[i] < trigger_level - hysteresis) {
+            } else if (armed && results[i] < trigger_level - hysteresis) {
                 return i;
             }
         }
     }
-    return offset;
+    return NO_TRIGGER;
 }
 
 void init_screen() {
@@ -374,9 +374,16 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
     draw_setting(sc);
 }
 
-void draw_signal_to_buffer(const scope_config_t* sc) {
-    const uint8_t trigger_point = find_trigger(
-        sc->trigger_level, sc->trigger_offset, sc->rising_edge);
+uint8_t draw_signal_to_buffer(const scope_config_t* sc) {
+    uint8_t trigger_point =
+        find_trigger(sc->trigger_level, sc->trigger_offset, sc->rising_edge);
+    if (trigger_point == NO_TRIGGER) {
+        if (sc->trig_mode != TRIG_AUTO) {
+            return 0;
+        }
+        trigger_point = sc->trigger_offset;
+    }
+    clear_signal_buffer();
     const uint8_t start_index = trigger_point - sc->trigger_offset;
     uint8_t prev_y = 0;
     for (uint8_t i = 0; i < 128; i++) {
@@ -394,6 +401,7 @@ void draw_signal_to_buffer(const scope_config_t* sc) {
         }
         prev_y = y;
     }
+    return 1;
 }
 
 int main() {
@@ -443,9 +451,14 @@ int main() {
 
         if (samples_taken) {
             samples_taken = 0;
-            clear_signal_buffer();
-            draw_signal_to_buffer(&config);
-            update_signal();
+            if (draw_signal_to_buffer(&config)) {
+                update_signal();
+                if (config.trig_mode == TRIG_SINGLE) {
+                    config.stopped = 1; // Freeze after trigger captured
+                    config.current = SET_STOP;
+                    draw_setting(&config);
+                }
+            }
             if (!config.stopped) {
                 TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm;
             }
