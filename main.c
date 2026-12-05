@@ -1,6 +1,7 @@
 /**
  * TWI screen: PA2, PA3
  * Signal input: PD0
+ * Test signal output: PC0 (1 kHz square wave)
  * Buttons: PD7 (left), PD6 (middle), PD5 (right)
  */
 
@@ -77,6 +78,22 @@ void init_gpio() {
     PORTD.PIN5CTRL = PORT_PULLUPEN_bm;
     PORTD.PIN6CTRL = PORT_PULLUPEN_bm;
     PORTD.PIN7CTRL = PORT_PULLUPEN_bm;
+}
+
+// Square wave calibration output / test signal
+#define TEST_SIGNAL_HZ 1000
+
+ISR(TCB2_INT_vect) {
+    TCB2.INTFLAGS = TCB_CAPT_bm;
+    PORTC.OUTTGL = PIN0_bm;
+}
+
+void init_test_signal() {
+    PORTC.DIRSET = PIN0_bm;
+    TCB2.CCMP = F_CPU / (2 * TEST_SIGNAL_HZ) - 1; // Two toggles per period
+    TCB2.CTRLB = TCB_CNTMODE_INT_gc;              // Periodic interrupt mode
+    TCB2.INTCTRL = TCB_CAPT_bm;
+    TCB2.CTRLA = TCB_CLKSEL_CLKDIV1_gc | TCB_ENABLE_bm;
 }
 
 void set_horizontal_scale(uint8_t scale_ms) {
@@ -230,6 +247,7 @@ int main() {
     init_adc();
     init_TCA0();
     init_EVSYS();
+    init_test_signal();
     sei();
     clear_buffer();
     update_screen();
