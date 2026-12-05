@@ -8,6 +8,7 @@
 #include <avr/interrupt.h>
 #include <avr/io.h>
 #include <avr/xmega.h>
+#include <stdlib.h>
 #include <string.h>
 #define F_CPU 20000000UL // Set by init_clock(); needs VDD >= 4.5 V
 #include <util/delay.h>
@@ -32,6 +33,29 @@ static uint8_t signal_fb[768] = {0};    // pages 1-6 for signal?
 volatile uint8_t results[256] = {0};
 volatile uint8_t results_index = 0;
 volatile uint8_t samples_taken = 0;
+static const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
+
+typedef enum {
+    SET_X_SCALE,
+    SET_TRIG_LEVEL,
+    SET_TRIG_OFFSET,
+    SET_TRIG_EDGE,
+    SET_TRIG_MODE,
+    SET_STOP,
+    SET_COUNT
+} setting_t;
+
+typedef enum { TRIG_AUTO, TRIG_NORMAL, TRIG_SINGLE } trig_mode_t;
+
+typedef struct {
+    setting_t current;
+    uint8_t x_scale_index;
+    uint8_t trigger_level;
+    uint8_t trigger_offset;
+    uint8_t rising_edge;
+    trig_mode_t trig_mode;
+    uint8_t stopped;
+} scope_config_t;
 
 void set_pixel(uint8_t x, uint8_t y, uint8_t on);
 
@@ -105,14 +129,25 @@ void set_horizontal_scale(uint8_t scale_ms) {
 
 void set_vertical_scale() {}
 
-uint8_t find_rising_trigger(const uint8_t trigger_level, const uint8_t offset) {
+uint8_t find_trigger(const uint8_t trigger_level, const uint8_t offset,
+                     const uint8_t rising_edge) {
     uint8_t under_threshold = 0;
     const uint8_t hysteresis = 5;
     for (uint8_t i = offset; i < sizeof(results) - (128 - offset); i++) {
-        if (results[i] <= trigger_level - hysteresis) {
-            under_threshold = 1;
-        } else if (under_threshold && results[i] > trigger_level + hysteresis) {
-            return i;
+        if (rising_edge) {
+            if (results[i] <= trigger_level - hysteresis) {
+                under_threshold = 1;
+            } else if (under_threshold &&
+                       results[i] > trigger_level + hysteresis) {
+                return i;
+            }
+        } else {
+            if (results[i] <= trigger_level - hysteresis) {
+                under_threshold = 1;
+            } else if (under_threshold &&
+                       results[i] > trigger_level + hysteresis) {
+                return i;
+            }
         }
     }
     return offset;
@@ -245,7 +280,98 @@ void print_text(const uint8_t page, uint8_t col, const char* text) {
         col += 6;
         text++;
     }
+    // Blank the rest of the line so a longer previous text doesn't remain
+    while (col < SCREEN_W) {
+        twi_write_byte(0x00);
+        col++;
+    }
     twi_stop();
+}
+
+#define VALUE_COL 72 // 12 chars in, after the longest label
+
+void draw_setting(const scope_config_t* sc) {
+    static const char* const mode_names[] = {"AUTO", "NORMAL", "SINGLE"};
+    char num[8]; // Fits "200 ms"
+    const char* label = "";
+    const char* value = num;
+
+    switch (sc->current) {
+    case SET_X_SCALE:
+        label = "X SCALE";
+        utoa(x_scale_ms[sc->x_scale_index], num, 10);
+        strcat(num, " ms");
+        break;
+    case SET_TRIG_LEVEL:
+        label = "TRIG LEVEL";
+        utoa(sc->trigger_level, num, 10);
+        break;
+    case SET_TRIG_OFFSET:
+        label = "TRIG OFFSET";
+        utoa(sc->trigger_offset, num, 10);
+        break;
+    case SET_TRIG_EDGE:
+        label = "TRIG EDGE";
+        value = sc->rising_edge ? "RISE" : "FALL";
+        break;
+    case SET_TRIG_MODE:
+        label = "TRIG MODE";
+        value = mode_names[sc->trig_mode];
+        break;
+    case SET_STOP:
+        label = "STOP";
+        value = sc->stopped ? "ON" : "OFF";
+        break;
+    default:
+        return;
+    }
+    // Label first: print_text clears to the end of the line, then the value
+    // is written over the cleared part
+    print_text(0, 0, label);
+    print_text(0, VALUE_COL, value);
+}
+
+void adjust_setting(scope_config_t* sc, int8_t dir) {
+    switch (sc->current) {
+    case SET_X_SCALE: {
+        int8_t new_scale = sc->x_scale_index + dir;
+        if (new_scale >= 0 && new_scale < (int8_t)sizeof(x_scale_ms)) {
+            sc->x_scale_index = new_scale;
+            set_horizontal_scale(x_scale_ms[new_scale]);
+        }
+        break;
+    }
+    case SET_TRIG_LEVEL: {
+        int16_t new_trig = sc->trigger_level + 4 * dir;
+        if (new_trig >= 5 && new_trig <= 250) {
+            sc->trigger_level = new_trig;
+        }
+        break;
+    }
+    case SET_TRIG_OFFSET: {
+        // Trigger point must stay inside the 128 px window
+        int16_t new_offset = sc->trigger_offset + 2 * dir;
+        if (new_offset >= 0 && new_offset <= 127) {
+            sc->trigger_offset = new_offset;
+        }
+        break;
+    }
+    case SET_TRIG_EDGE:
+        sc->rising_edge = !sc->rising_edge;
+        break;
+    case SET_TRIG_MODE:
+        sc->trig_mode = (sc->trig_mode + 3 + dir) % 3;
+        break;
+    case SET_STOP:
+        sc->stopped = !sc->stopped;
+        if (!sc->stopped) {
+            TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm;
+        }
+        break;
+    default:
+        break;
+    }
+    draw_setting(sc);
 }
 
 int main() {
@@ -261,30 +387,35 @@ int main() {
     clear_buffer();
     update_screen();
 
-    const uint8_t trigger_offset = 32;
-    const uint8_t trigger_level = 128;
+    scope_config_t config = {.current = SET_X_SCALE,
+                             .x_scale_index = 0,
+                             .trigger_level = 128,
+                             .trigger_offset = 32,
+                             .rising_edge = 1,
+                             .trig_mode = TRIG_AUTO,
+                             .stopped = 0};
 
-    const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
-    uint8_t x_scale_index = 0;
-    set_horizontal_scale(x_scale_ms[x_scale_index]);
+    set_horizontal_scale(x_scale_ms[config.x_scale_index]);
 
     uint8_t prev_buttons = BTN_ALL; // All released
-    print_text(0, 0, "012345 Hz");  // test print
+    print_text(1, 0, "012345 Hz");  // test print
+    draw_setting(&config);
     while (1) {
         uint8_t buttons = PORTD.IN & BTN_ALL;
         if (buttons != prev_buttons) {
             uint8_t pressed = prev_buttons & ~buttons; // High to low
             prev_buttons = buttons;
 
-            if ((pressed & BTN_RIGHT) &&
-                x_scale_index < sizeof(x_scale_ms) - 1) {
-                x_scale_index++;
-                set_horizontal_scale(x_scale_ms[x_scale_index]);
+            if (pressed & BTN_RIGHT) {
+                adjust_setting(&config, +1);
             }
-            if ((pressed & BTN_MIDDLE) && x_scale_index > 0) {
-                x_scale_index--;
-                set_horizontal_scale(x_scale_ms[x_scale_index]);
+            if (pressed & BTN_MIDDLE) {
+                adjust_setting(&config, -1);
             }
+            if (pressed & BTN_LEFT) {
+                    config.current = (config.current + 1) % SET_COUNT;
+                    draw_setting(&config);
+                }
             _delay_ms(20); // Debounce: ignore contact bounce
         }
 
@@ -293,8 +424,8 @@ int main() {
             // clear_buffer();
             clear_signal_buffer();
             const uint8_t trigger_point =
-                find_rising_trigger(trigger_level, trigger_offset);
-            const uint8_t start_index = trigger_point - trigger_offset;
+                find_trigger(config.trigger_level, config.trigger_offset, config.rising_edge);
+            const uint8_t start_index = trigger_point - config.trigger_offset;
             uint8_t prev_y = 0;
             for (uint8_t i = 0; i < 128; i++) {
                 uint8_t value = results[i + start_index];
@@ -312,7 +443,9 @@ int main() {
                 prev_y = y;
             }
             update_signal();
-            TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm;
+            if (!config.stopped) {
+                TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm;
+            }
         }
     }
 
