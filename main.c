@@ -97,7 +97,7 @@ void init_test_signal() {
 }
 
 void set_horizontal_scale(uint8_t scale_ms) {
-    uint16_t period = scale_ms * F_CPU / (SCREEN_W * 1000);
+    uint16_t period = scale_ms * F_CPU / (SCREEN_W * 1000UL);
     TCA0.SINGLE.PER = period;
 }
 
