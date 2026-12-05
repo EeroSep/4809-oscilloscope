@@ -32,8 +32,7 @@
 #define NO_TRIGGER 255 // For trig mode
 #define VDD_CV 500 // ADC reference (VDD) in hundredths of a volt; measure it
 
-static uint8_t framebuffer[1024] = {0}; // Whole screen
-static uint8_t signal_fb[768] = {0};    // pages 2-7 for signal
+static uint8_t signal_fb[768] = {0}; // pages 2-7 for signal
 volatile uint8_t results[256] = {0};
 volatile uint8_t results_index = 0;
 volatile bool samples_taken = false;
@@ -60,8 +59,6 @@ typedef struct {
     trig_mode_t trig_mode;
     bool stopped;
 } scope_config_t;
-
-void set_pixel(uint8_t x, uint8_t y, bool on);
 
 ISR(ADC0_RESRDY_vect) {
     ADC0.INTFLAGS = ADC_RESRDY_bm;     // Clear the interrupt flag
@@ -195,20 +192,6 @@ void init_screen() {
     twi_send(SSD1306_ADDR, init_seq, sizeof(init_seq));
 }
 
-void set_pixel(uint8_t x, uint8_t y, bool on) {
-    if (x >= 128 || y >= 64) {
-        return;
-    }
-    // Datasheet 10.1.3 figure 10-1
-    uint16_t byte_index = (y / 8) * 128 + x;
-    uint8_t bit_index = y % 8;
-    if (on) {
-        framebuffer[byte_index] |= (1 << bit_index);
-    } else {
-        framebuffer[byte_index] &= ~(1 << bit_index);
-    }
-}
-
 void set_signal_pixel(uint8_t x, uint8_t y, bool on) {
     if (x >= 128 || y >= 48) {
         return;
@@ -223,11 +206,9 @@ void set_signal_pixel(uint8_t x, uint8_t y, bool on) {
     }
 }
 
-void clear_buffer() { memset(framebuffer, 0, sizeof(framebuffer)); }
-
 void clear_signal_buffer() { memset(signal_fb, 0, sizeof(signal_fb)); }
 
-void update_screen() {
+void clear_screen() {
     static const uint8_t buf[] = {
         SSD1306_CONTROL_COMMAND,
         SSD1306_SET_COLUMN_ADDRESS,
@@ -240,7 +221,9 @@ void update_screen() {
     twi_send(SSD1306_ADDR, buf, sizeof(buf));
     twi_start(SSD1306_ADDR);
     twi_write_byte(SSD1306_CONTROL_DATA);
-    twi_write(framebuffer, sizeof(framebuffer));
+    for (uint16_t i = 0; i < SCREEN_W * SCREEN_H / 8; i++) {
+        twi_write_byte(0x00);
+    }
     twi_stop();
 }
 
@@ -496,8 +479,7 @@ int main() {
     init_EVSYS();
     init_test_signal();
     sei();
-    clear_buffer();
-    update_screen();
+    clear_screen();
 
     scope_config_t config = {.current = SET_X_SCALE,
                              .x_scale_index = 1,
