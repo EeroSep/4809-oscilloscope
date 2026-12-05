@@ -193,7 +193,8 @@ void draw_setting(const scope_config_t* sc) {
         break;
     case SET_TRIG_LEVEL:
         label = "TRIG LEVEL";
-        utoa(sc->trigger_level, num, 10);
+        format_volts(sc->trigger_level, num);
+        strcat(num, " V");
         break;
     case SET_TRIG_OFFSET:
         label = "TRIG OFFSET";
