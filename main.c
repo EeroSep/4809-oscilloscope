@@ -310,18 +310,20 @@ uint32_t measure_freq(uint8_t level) {
     bool armed = false;
     uint8_t count = 0, first = 0, last = 0;
     for (uint8_t i = 0; i < sizeof(results); i++) {
-        if (results[i] <= level - hysteresis)
+        if (results[i] <= level - hysteresis) {
             armed = true;
-        else if (armed && results[i] > level + hysteresis) {
+        } else if (armed && results[i] > level + hysteresis) {
             armed = false;
-            if (count == 0)
+            if (count == 0) {
                 first = i;
+            }
             last = i;
             count++;
         }
     }
-    if (count < 2)
+    if (count < 2) {
         return 0; // less than one full period visible
+    }
     // (count-1) periods took (last-first) samples, each (PER+1)/F_CPU seconds
     uint32_t ticks = (uint32_t)(last - first) * (TCA0.SINGLE.PER + 1);
     return F_CPU * (count - 1) / ticks;
