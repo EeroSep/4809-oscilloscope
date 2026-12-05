@@ -29,9 +29,10 @@
 #define BTN_ALL (BTN_LEFT | BTN_MIDDLE | BTN_RIGHT)
 
 #define NO_TRIGGER 255 // For trig mode
+#define VDD_CV 500     // ADC reference (VDD) in hundredths of a volt; measure it
 
 static uint8_t framebuffer[1024] = {0}; // Whole screen
-static uint8_t signal_fb[768] = {0};    // pages 1-6 for signal?
+static uint8_t signal_fb[768] = {0};    // pages 2-7 for signal
 volatile uint8_t results[256] = {0};
 volatile uint8_t results_index = 0;
 volatile uint8_t samples_taken = 0;
@@ -404,6 +405,71 @@ uint8_t draw_signal_to_buffer(const scope_config_t* sc) {
     return 1;
 }
 
+uint32_t measure_freq(uint8_t level) {
+    const uint8_t hysteresis = 5;
+    uint8_t armed = 0, count = 0, first = 0, last = 0;
+    for (uint8_t i = 0; i < 255; i++) {
+        if (results[i] <= level - hysteresis) armed = 1;
+        else if (armed && results[i] > level + hysteresis) {
+            armed = 0;
+            if (count == 0) first = i;
+            last = i;
+            count++;
+        }
+    }
+    if (count < 2) return 0; // less than one full period visible
+    // (count-1) periods took (last-first) samples, each (PER+1)/F_CPU seconds
+    uint32_t ticks = (uint32_t)(last - first) * (TCA0.SINGLE.PER + 1);
+    return F_CPU * (count - 1) / ticks;
+}
+
+// Peak-to-peak voltage in hundredths of a volt (0..VDD_CV)
+uint16_t measure_vpp_cv(void) {
+    uint8_t min = 255, max = 0;
+    for (uint8_t i = 0; i < 255; i++) {
+        uint8_t v = results[i]; // Read the volatile buffer once
+        if (v < min) min = v;
+        if (v > max) max = v;
+    }
+    return (uint32_t)(max - min) * VDD_CV / 255;
+}
+
+// Writes "X.YY Vpp"; out needs 9 chars
+void format_vpp(uint16_t cv, char* out) {
+    out[0] = '0' + cv / 100;
+    out[1] = '.';
+    out[2] = '0' + cv / 10 % 10;
+    out[3] = '0' + cv % 10;
+    memcpy(out + 4, " Vpp", 5); // 5 = includes the '\0'
+}
+
+void draw_stats(const scope_config_t* sc) {
+    // Last shown values; start with an impossible frequency so the first
+    // call always draws
+    static uint32_t last_freq = UINT32_MAX;
+    static uint16_t last_vpp = 0;
+
+    const uint32_t freq = measure_freq(sc->trigger_level);
+    const uint16_t vpp = measure_vpp_cv();
+    if (freq == last_freq && vpp == last_vpp) {
+        return; // Nothing changed, skip the TWI transfer
+    }
+    last_freq = freq;
+    last_vpp = vpp;
+
+    // Build the whole line first so it is sent with one print_text
+    char line[22]; // 21 chars fit on a line + '\0'
+    ultoa(freq, line, 10);
+    uint8_t n = strlen(line);
+    memcpy(line + n, " Hz", 3);
+    n += 3;
+    while (n < 10) { // Vpp starts at char 10 (col 60)
+        line[n++] = ' ';
+    }
+    format_vpp(vpp, line + n); // Also writes the '\0'
+    print_text(1, 0, line);
+} 
+
 int main() {
     init_clock();
     init_gpio();
@@ -428,7 +494,6 @@ int main() {
     set_horizontal_scale(x_scale_ms[config.x_scale_index]);
 
     uint8_t prev_buttons = BTN_ALL; // All released
-    print_text(1, 0, "012345 Hz");  // test print
     draw_setting(&config);
     while (1) {
         uint8_t buttons = PORTD.IN & BTN_ALL;
@@ -453,6 +518,7 @@ int main() {
             samples_taken = 0;
             if (draw_signal_to_buffer(&config)) {
                 update_signal();
+                draw_stats(&config);
                 if (config.trig_mode == TRIG_SINGLE) {
                     config.stopped = 1; // Freeze after trigger captured
                     config.current = SET_STOP;
