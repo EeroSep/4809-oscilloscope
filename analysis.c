@@ -1,28 +1,25 @@
 #include "analysis.h"
 
 #include "board.h"
-#include "display.h"
-#include "sampler.h"
 
 // A crossing counts only after the signal has been this far on the other
 // side of the level, so noise near the level doesn't trigger
 #define HYSTERESIS 5
 
-uint8_t find_trigger(uint8_t level, uint8_t offset, bool rising_edge) {
-    const volatile uint8_t* results = sampler_samples();
+uint8_t find_trigger(const volatile uint8_t* buf, uint8_t first, uint8_t last,
+                     uint8_t level, bool rising_edge) {
     bool armed = false;
-    // Stop where the window drawn from this trigger would run past the end
-    for (uint8_t i = offset; i <= SAMPLE_COUNT - SCREEN_W + offset; i++) {
+    for (uint8_t i = first; i <= last; i++) {
         if (rising_edge) {
-            if (results[i] <= level - HYSTERESIS) {
+            if (buf[i] <= level - HYSTERESIS) {
                 armed = true;
-            } else if (armed && results[i] > level + HYSTERESIS) {
+            } else if (armed && buf[i] > level + HYSTERESIS) {
                 return i;
             }
         } else {
-            if (results[i] >= level + HYSTERESIS) {
+            if (buf[i] >= level + HYSTERESIS) {
                 armed = true;
-            } else if (armed && results[i] < level - HYSTERESIS) {
+            } else if (armed && buf[i] < level - HYSTERESIS) {
                 return i;
             }
         }
@@ -43,14 +40,14 @@ uint8_t range(const volatile uint8_t* buf, uint8_t len) {
     return max - min;
 }
 
-uint32_t measure_freq(uint8_t level, uint32_t period_ticks) {
-    const volatile uint8_t* results = sampler_samples();
+uint32_t measure_freq(const volatile uint8_t* buf, uint8_t len, uint8_t level,
+                      uint32_t period_ticks) {
     bool armed = false;
     uint8_t count = 0, first = 0, last = 0;
-    for (uint8_t i = 0; i < SAMPLE_COUNT; i++) {
-        if (results[i] <= level - HYSTERESIS) {
+    for (uint8_t i = 0; i < len; i++) {
+        if (buf[i] <= level - HYSTERESIS) {
             armed = true;
-        } else if (armed && results[i] > level + HYSTERESIS) {
+        } else if (armed && buf[i] > level + HYSTERESIS) {
             armed = false;
             if (count == 0) {
                 first = i;
