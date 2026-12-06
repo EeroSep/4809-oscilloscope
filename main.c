@@ -57,15 +57,7 @@ int main() {
         if (pressed && power_wake()) {
             pressed = 0; // The first press only brightens the screen
         }
-        if (pressed & BTN_RIGHT) {
-            menu_adjust(&config, +1);
-        }
-        if (pressed & BTN_MIDDLE) {
-            menu_adjust(&config, -1);
-        }
-        if (pressed & BTN_LEFT) {
-            menu_next(&config);
-        }
+        menu_handle_buttons(&config, pressed);
 
         if (samples_taken) {
             samples_taken = false;

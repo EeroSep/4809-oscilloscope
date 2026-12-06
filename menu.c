@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "buttons.h"
 #include "display.h"
 #include "sampler.h"
 #include "test_signal.h"
@@ -122,4 +123,16 @@ void menu_adjust(scope_config_t* sc, int8_t dir) {
 void menu_next(scope_config_t* sc) {
     sc->current = (sc->current + 1) % SET_COUNT;
     menu_draw(sc);
+}
+
+void menu_handle_buttons(scope_config_t* sc, uint8_t pressed) {
+    if (pressed & BTN_RIGHT) {
+        menu_adjust(sc, +1);
+    }
+    if (pressed & BTN_MIDDLE) {
+        menu_adjust(sc, -1);
+    }
+    if (pressed & BTN_LEFT) {
+        menu_next(sc);
+    }
 }

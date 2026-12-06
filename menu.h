@@ -46,6 +46,10 @@ void menu_adjust(scope_config_t* sc, int8_t dir);
 // Moves to the next setting
 void menu_next(scope_config_t* sc);
 
+// Acts on pressed buttons (BTN_* bits from buttons_pressed()): left selects
+// the next setting, right steps its value up and middle steps it down
+void menu_handle_buttons(scope_config_t* sc, uint8_t pressed);
+
 // Writes an ADC reading as "X.YY" volts and the '\0'; out needs 5 chars
 void format_volts(uint8_t counts, char* out);
 
