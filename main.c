@@ -40,6 +40,7 @@ typedef enum {
     SET_TRIG_EDGE,
     SET_TRIG_MODE,
     SET_STOP,
+    SET_TEST_SIG,
     SET_COUNT
 } setting_t;
 
@@ -53,6 +54,7 @@ typedef struct {
     bool rising_edge;
     trig_mode_t trig_mode;
     bool stopped;
+    bool test_sig_on;
 } scope_config_t;
 
 ISR(ADC0_RESRDY_vect) {
@@ -212,6 +214,10 @@ void draw_setting(const scope_config_t* sc) {
         label = "STOP";
         value = sc->stopped ? "ON" : "OFF";
         break;
+    case SET_TEST_SIG:
+        label = "TEST SIG";
+        value = sc->test_sig_on ? "ON" : "OFF";
+        break;
     default:
         return;
     }
@@ -256,6 +262,14 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
         sc->stopped = !sc->stopped;
         if (!sc->stopped) {
             TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm;
+        }
+        break;
+    case SET_TEST_SIG:
+        sc->test_sig_on = !sc->test_sig_on;
+        if (sc->test_sig_on) {
+            TCB2.CTRLA |= TCB_ENABLE_bm;
+        } else {
+            TCB2.CTRLA &= !TCB_ENABLE_bm;
         }
         break;
     default:
@@ -374,7 +388,8 @@ int main() {
                              .trigger_offset = 0,
                              .rising_edge = true,
                              .trig_mode = TRIG_AUTO,
-                             .stopped = false};
+                             .stopped = false,
+                             .test_sig_on = true};
 
     set_horizontal_scale(x_scale_ms[config.x_scale_index]);
 
