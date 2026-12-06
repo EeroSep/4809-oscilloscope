@@ -34,11 +34,12 @@ void set_vertical_scale() {}
 
 // Sleeps until an interrupt, unless there is already work to do
 static void sleep_until_work(void) {
-    cli(); // No interrupt may slip in between the check and the sleep
+    // No interrupt may slip in between the check and the sleep
+    asm volatile("cli" ::: "memory");
     if (!sampler_has_capture() && !buttons_pending()) {
         power_sleep();
     }
-    sei();
+    asm volatile("sei" ::: "memory");
 }
 
 int main() {
@@ -53,7 +54,7 @@ int main() {
     sampler_init();
     test_signal_init();
     power_init();
-    sei();
+    asm volatile("sei" ::: "memory");
 
     scope_config_t config = {.current = SET_X_SCALE,
                              .x_scale_index = 1,
