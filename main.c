@@ -7,6 +7,7 @@
 
 #include <avr/interrupt.h>
 #include <avr/io.h>
+#include <avr/sleep.h>
 #include <avr/xmega.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -25,12 +26,19 @@
 #define BTN_RIGHT PIN5_bm
 #define BTN_ALL (BTN_LEFT | BTN_MIDDLE | BTN_RIGHT)
 
+// Screen dims after this long without a button press
+#define DIM_AFTER_S 30
+#define CONTRAST_NORMAL 0xCF // Same as display_init()
+#define CONTRAST_DIM 0x00 // Lowest brightness
+
 #define NO_TRIGGER 255     // For trig mode
 #define VDD_CENTIVOLTS 500 // ADC reference (VDD); measure it
 
 volatile uint8_t results[255] = {0}; // Max for uint8_t indexes
 volatile uint8_t results_index = 0;
 volatile bool samples_taken = false;
+volatile bool buttons_changed = false;
+volatile uint8_t idle_seconds = 0; // Since the last button press
 static const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
 
 typedef enum {
@@ -97,11 +105,52 @@ void init_EVSYS() {
         EVSYS_CHANNEL_CHANNEL0_gc; // Set ADC0 to use event channel 0
 }
 
+// Only wakes the main loop; it reads the pins itself
+ISR(PORTD_PORT_vect) {
+    PORTD.INTFLAGS = BTN_ALL;
+    buttons_changed = true;
+}
+
 void init_gpio() {
     PORTD.DIRCLR = BTN_ALL;
-    PORTD.PIN5CTRL = PORT_PULLUPEN_bm;
-    PORTD.PIN6CTRL = PORT_PULLUPEN_bm;
-    PORTD.PIN7CTRL = PORT_PULLUPEN_bm;
+    // Interrupt on both edges so a press or release wakes the CPU
+    PORTD.PIN5CTRL = PORT_PULLUPEN_bm | PORT_ISC_BOTHEDGES_gc;
+    PORTD.PIN6CTRL = PORT_PULLUPEN_bm | PORT_ISC_BOTHEDGES_gc;
+    PORTD.PIN7CTRL = PORT_PULLUPEN_bm | PORT_ISC_BOTHEDGES_gc;
+}
+
+// Inactivity timer: the RTC periodic interrupt ticks once a second
+ISR(RTC_PIT_vect) {
+    RTC.PITINTFLAGS = RTC_PI_bm;
+    if (idle_seconds < UINT8_MAX) {
+        idle_seconds++;
+    }
+}
+
+void init_inactivity_timer() {
+    RTC.CLKSEL = RTC_CLKSEL_INT1K_gc; // 1.024 kHz from the internal 32 kHz
+    while (RTC.PITSTATUS & RTC_CTRLBUSY_bm) {
+        // PITCTRLA can't be written while it is syncing
+    }
+    RTC.PITCTRLA = RTC_PERIOD_CYC1024_gc | RTC_PITEN_bm; // 1024 cycles = 1 s
+    RTC.PITINTCTRL = RTC_PI_bm;
+}
+
+// IDLE keeps the timers, ADC and event system running, so sampling continues
+void init_sleep() { set_sleep_mode(SLEEP_MODE_IDLE); }
+
+// Sleeps until an interrupt, unless there is already work to do
+void sleep_until_work() {
+    cli();
+    if (!samples_taken && !buttons_changed) {
+        sleep_enable();
+        // The instruction after sei runs before any pending interrupt, so a
+        // wake-up can't be lost between the check above and the sleep
+        sei();
+        sleep_cpu();
+        sleep_disable();
+    }
+    sei();
 }
 
 // Square wave calibration output / test signal
@@ -381,6 +430,8 @@ int main() {
     init_TCA0();
     init_EVSYS();
     init_test_signal();
+    init_inactivity_timer();
+    init_sleep();
     sei();
 
     scope_config_t config = {.current = SET_X_SCALE,
@@ -395,12 +446,31 @@ int main() {
     set_horizontal_scale(x_scale_ms[config.x_scale_index]);
 
     uint8_t prev_buttons = BTN_ALL; // All released
+    bool dimmed = false;
     draw_setting(&config);
     while (true) {
+        sleep_until_work();
+
+        if (!dimmed && idle_seconds >= DIM_AFTER_S) {
+            display_set_contrast(CONTRAST_DIM);
+            dimmed = true;
+        }
+
+        buttons_changed = false; // Clear before reading so no edge is missed
         uint8_t buttons = PORTD.IN & BTN_ALL;
         if (buttons != prev_buttons) {
             uint8_t pressed = prev_buttons & ~buttons; // High to low
             prev_buttons = buttons;
+
+            if (pressed) {
+                idle_seconds = 0;
+                if (dimmed) {
+                    // The first press only brightens the screen
+                    display_set_contrast(CONTRAST_NORMAL);
+                    dimmed = false;
+                    pressed = 0;
+                }
+            }
 
             if (pressed & BTN_RIGHT) {
                 adjust_setting(&config, +1);

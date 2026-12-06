@@ -71,6 +71,12 @@ void display_init(void) {
     twi_stop();
 }
 
+void display_set_contrast(uint8_t contrast) {
+    const uint8_t cmd[] = {SSD1306_CONTROL_COMMAND,
+                           SSD1306_SET_CONTRAST_CONTROL, contrast};
+    twi_send(SSD1306_ADDR, cmd, sizeof(cmd));
+}
+
 void display_text(uint8_t line, uint8_t col, const char* text) {
     if (line >= TEXT_LINES || col > SCREEN_W - 6) {
         return;
