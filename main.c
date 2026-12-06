@@ -33,6 +33,15 @@ void init_clock() {
 
 void set_vertical_scale() {}
 
+// Sleeps until an interrupt, unless there is already work to do
+static void sleep_until_work(void) {
+    cli(); // No interrupt may slip in between the check and the sleep
+    if (!sampler_has_capture() && !buttons_pending()) {
+        power_sleep();
+    }
+    sei();
+}
+
 int main() {
     init_clock();
     buttons_init();

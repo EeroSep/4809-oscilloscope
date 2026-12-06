@@ -17,8 +17,10 @@
 // Starts the inactivity timer and selects IDLE sleep
 void power_init(void);
 
-// Sleeps until an interrupt, unless there is already work to do
-void sleep_until_work(void);
+// Sleeps until the next interrupt. Call with interrupts disabled, right after
+// checking that there is no work: it enables them and sleeps in one step, so
+// an interrupt arriving after the check still wakes the CPU.
+void power_sleep(void);
 
 // Dims the display once DIM_AFTER_S has passed without a press
 void power_update(void);

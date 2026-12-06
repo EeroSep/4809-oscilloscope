@@ -5,9 +5,7 @@
 #include <avr/sleep.h>
 #include <stdint.h>
 
-#include "buttons.h"
 #include "display.h"
-#include "sampler.h"
 
 static volatile uint8_t idle_seconds = 0; // Since the last button press
 static bool dimmed = false;
@@ -33,17 +31,13 @@ void power_init(void) {
     set_sleep_mode(SLEEP_MODE_IDLE);
 }
 
-void sleep_until_work(void) {
-    cli();
-    if (!sampler_has_capture() && !buttons_pending()) {
-        sleep_enable();
-        // The instruction after sei runs before any pending interrupt, so a
-        // wake-up can't be lost between the check above and the sleep
-        sei();
-        sleep_cpu();
-        sleep_disable();
-    }
+void power_sleep(void) {
+    sleep_enable();
+    // The instruction after sei runs before any pending interrupt, so a
+    // wake-up can't be lost between the caller's check and the sleep
     sei();
+    sleep_cpu();
+    sleep_disable();
 }
 
 void power_update(void) {
