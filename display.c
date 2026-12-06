@@ -60,14 +60,24 @@ void display_init(void) {
         SSD1306_SET_DISPLAY_ON,
     };
     twi_send(SSD1306_ADDR, init_seq, sizeof(init_seq));
+    display_clear();
+}
 
-    // Blank the whole screen
+void display_clear(void) {
     set_window(0, 0, SCREEN_H / 8 - 1);
     twi_start(SSD1306_ADDR);
     twi_write_byte(SSD1306_CONTROL_DATA);
     for (uint16_t i = 0; i < SCREEN_W * SCREEN_H / 8; i++) {
         twi_write_byte(0x00);
     }
+    twi_stop();
+}
+
+void display_draw_image(const uint8_t* image) {
+    set_window(0, 0, SCREEN_H / 8 - 1);
+    twi_start(SSD1306_ADDR);
+    twi_write_byte(SSD1306_CONTROL_DATA);
+    twi_write(image, SCREEN_W * SCREEN_H / 8);
     twi_stop();
 }
 

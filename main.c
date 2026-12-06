@@ -11,8 +11,11 @@
 #include <stdbool.h>
 
 #include "board.h"
+#include <util/delay.h> // After board.h, which defines F_CPU
+
 #include "buttons.h"
 #include "display.h"
+#include "logo.h"
 #include "menu.h"
 #include "power.h"
 #include "sampler.h"
@@ -21,6 +24,7 @@
 #include "waveform.h"
 
 #define TWI_SCL_HZ 400000UL
+#define LOGO_MS 2000 // How long the startup logo is shown
 
 void init_clock() {
     // Run from the 20 MHz oscillator undivided (the default divides by 6)
@@ -34,6 +38,9 @@ int main() {
     buttons_init();
     twi_init(TWI_BAUD(F_CPU, TWI_SCL_HZ));
     display_init();
+    display_draw_image(display_image);
+    _delay_ms(LOGO_MS);
+    display_clear();
     sampler_init();
     test_signal_init();
     power_init();
