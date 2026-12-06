@@ -18,6 +18,7 @@
 #include "display.h"
 #include "power.h"
 #include "sampler.h"
+#include "test_signal.h"
 #include "twi.h"
 
 #define TWI_SCL_HZ 400000UL
@@ -53,22 +54,6 @@ typedef struct {
 void init_clock() {
     // Run from the 20 MHz oscillator undivided (the default divides by 6)
     _PROTECTED_WRITE(CLKCTRL.MCLKCTRLB, 0);
-}
-
-// Square wave calibration output / test signal
-#define TEST_SIGNAL_HZ 1000
-
-ISR(TCB2_INT_vect) {
-    TCB2.INTFLAGS = TCB_CAPT_bm;
-    PORTC.OUTTGL = PIN0_bm;
-}
-
-void init_test_signal() {
-    PORTC.DIRSET = PIN0_bm;
-    TCB2.CCMP = F_CPU / (2 * TEST_SIGNAL_HZ) - 1; // Two toggles per period
-    TCB2.CTRLB = TCB_CNTMODE_INT_gc;              // Periodic interrupt mode
-    TCB2.INTCTRL = TCB_CAPT_bm;
-    TCB2.CTRLA = TCB_CLKSEL_CLKDIV1_gc | TCB_ENABLE_bm;
 }
 
 void set_vertical_scale() {}
@@ -175,12 +160,7 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
         break;
     case SET_TEST_SIG:
         sc->test_sig_on = !sc->test_sig_on;
-        if (sc->test_sig_on) {
-            TCB2.CTRLA |= TCB_ENABLE_bm;
-        } else {
-            TCB2.CTRLA &= ~TCB_ENABLE_bm;
-            PORTC.OUTCLR = PIN0_bm;
-        }
+        test_signal_set(sc->test_sig_on);
         break;
     default:
         break;
@@ -264,7 +244,7 @@ int main() {
     twi_init(TWI_BAUD(F_CPU, TWI_SCL_HZ));
     display_init();
     sampler_init();
-    init_test_signal();
+    test_signal_init();
     power_init();
     sei();
 
