@@ -7,6 +7,7 @@
 
 #include <avr/interrupt.h>
 #include <avr/io.h>
+#include <avr/sleep.h>
 #include <avr/xmega.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -31,6 +32,7 @@
 volatile uint8_t results[255] = {0}; // Max for uint8_t indexes
 volatile uint8_t results_index = 0;
 volatile bool samples_taken = false;
+volatile bool buttons_changed = false;
 static const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
 
 typedef enum {
@@ -97,11 +99,35 @@ void init_EVSYS() {
         EVSYS_CHANNEL_CHANNEL0_gc; // Set ADC0 to use event channel 0
 }
 
+// Only wakes the main loop; it reads the pins itself
+ISR(PORTD_PORT_vect) {
+    PORTD.INTFLAGS = BTN_ALL;
+    buttons_changed = true;
+}
+
 void init_gpio() {
     PORTD.DIRCLR = BTN_ALL;
-    PORTD.PIN5CTRL = PORT_PULLUPEN_bm;
-    PORTD.PIN6CTRL = PORT_PULLUPEN_bm;
-    PORTD.PIN7CTRL = PORT_PULLUPEN_bm;
+    // Interrupt on both edges so a press or release wakes the CPU
+    PORTD.PIN5CTRL = PORT_PULLUPEN_bm | PORT_ISC_BOTHEDGES_gc;
+    PORTD.PIN6CTRL = PORT_PULLUPEN_bm | PORT_ISC_BOTHEDGES_gc;
+    PORTD.PIN7CTRL = PORT_PULLUPEN_bm | PORT_ISC_BOTHEDGES_gc;
+}
+
+// IDLE keeps the timers, ADC and event system running, so sampling continues
+void init_sleep() { set_sleep_mode(SLEEP_MODE_IDLE); }
+
+// Sleeps until an interrupt, unless there is already work to do
+void sleep_until_work() {
+    cli();
+    if (!samples_taken && !buttons_changed) {
+        sleep_enable();
+        // The instruction after sei runs before any pending interrupt, so a
+        // wake-up can't be lost between the check above and the sleep
+        sei();
+        sleep_cpu();
+        sleep_disable();
+    }
+    sei();
 }
 
 // Square wave calibration output / test signal
@@ -381,6 +407,7 @@ int main() {
     init_TCA0();
     init_EVSYS();
     init_test_signal();
+    init_sleep();
     sei();
 
     scope_config_t config = {.current = SET_X_SCALE,
@@ -397,6 +424,9 @@ int main() {
     uint8_t prev_buttons = BTN_ALL; // All released
     draw_setting(&config);
     while (true) {
+        sleep_until_work();
+
+        buttons_changed = false; // Clear before reading so no edge is missed
         uint8_t buttons = PORTD.IN & BTN_ALL;
         if (buttons != prev_buttons) {
             uint8_t pressed = prev_buttons & ~buttons; // High to low
