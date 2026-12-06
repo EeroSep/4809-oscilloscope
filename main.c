@@ -269,7 +269,8 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
         if (sc->test_sig_on) {
             TCB2.CTRLA |= TCB_ENABLE_bm;
         } else {
-            TCB2.CTRLA &= !TCB_ENABLE_bm;
+            TCB2.CTRLA &= ~TCB_ENABLE_bm;
+            PORTC.OUTCLR = PIN0_bm;
         }
         break;
     default:
