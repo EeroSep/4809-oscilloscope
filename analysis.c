@@ -9,6 +9,7 @@
 #define HYSTERESIS 5
 
 uint8_t find_trigger(uint8_t level, uint8_t offset, bool rising_edge) {
+    const volatile uint8_t* results = sampler_samples();
     bool armed = false;
     // Stop where the window drawn from this trigger would run past the end
     for (uint8_t i = offset; i <= SAMPLE_COUNT - SCREEN_W + offset; i++) {
@@ -43,6 +44,7 @@ uint8_t range(const volatile uint8_t* buf, uint8_t len) {
 }
 
 uint32_t measure_freq(uint8_t level, uint32_t period_ticks) {
+    const volatile uint8_t* results = sampler_samples();
     bool armed = false;
     uint8_t count = 0, first = 0, last = 0;
     for (uint8_t i = 0; i < SAMPLE_COUNT; i++) {

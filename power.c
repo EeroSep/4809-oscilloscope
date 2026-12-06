@@ -35,7 +35,7 @@ void power_init(void) {
 
 void sleep_until_work(void) {
     cli();
-    if (!samples_taken && !buttons_changed) {
+    if (!sampler_has_capture() && !buttons_pending()) {
         sleep_enable();
         // The instruction after sei runs before any pending interrupt, so a
         // wake-up can't be lost between the check above and the sleep

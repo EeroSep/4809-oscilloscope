@@ -6,9 +6,9 @@
 #include "board.h"
 #include "display.h"
 
-volatile uint8_t results[SAMPLE_COUNT] = {0};
-volatile bool samples_taken = false;
+static volatile uint8_t results[SAMPLE_COUNT] = {0};
 static volatile uint8_t results_index = 0;
+static volatile bool samples_taken = false; // Set when a capture is complete
 
 ISR(ADC0_RESRDY_vect) {
     ADC0.INTFLAGS = ADC_RESRDY_bm;     // Clear the interrupt flag
@@ -58,5 +58,19 @@ void sampler_set_scale(uint8_t scale_ms) {
 }
 
 void sampler_start(void) { TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm; }
+
+bool sampler_has_capture(void) { return samples_taken; }
+
+bool sampler_take_capture(void) {
+    // No race with the interrupt: it only sets the flag at the end of a
+    // capture, and the next capture waits for sampler_start()
+    if (!samples_taken) {
+        return false;
+    }
+    samples_taken = false;
+    return true;
+}
+
+const volatile uint8_t* sampler_samples(void) { return results; }
 
 uint32_t sampler_period_ticks(void) { return TCA0.SINGLE.PER + 1UL; }

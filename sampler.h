@@ -13,8 +13,6 @@
 
 #define SAMPLE_COUNT 255 // Max for uint8_t indexes
 
-extern volatile uint8_t results[SAMPLE_COUNT];
-extern volatile bool samples_taken; // Set when a capture is complete
 
 // Sets up the ADC, TCA0 and the event system, and starts the first capture
 void sampler_init(void);
@@ -24,6 +22,16 @@ void sampler_set_scale(uint8_t scale_ms);
 
 // Starts the next capture
 void sampler_start(void);
+
+// True when a capture is complete and not yet taken; doesn't clear it
+bool sampler_has_capture(void);
+
+// Returns true once per complete capture, and marks it taken. Read the
+// samples before calling sampler_start() again.
+bool sampler_take_capture(void);
+
+// The last capture, SAMPLE_COUNT values; read-only
+const volatile uint8_t* sampler_samples(void);
 
 // Time between samples, in CPU clock ticks
 uint32_t sampler_period_ticks(void);

@@ -15,10 +15,10 @@
 #define BTN_RIGHT PIN5_bm
 #define BTN_ALL (BTN_LEFT | BTN_MIDDLE | BTN_RIGHT)
 
-// Set by the interrupt when any button changes; cleared by buttons_pressed()
-extern volatile bool buttons_changed;
-
 void buttons_init(void);
+
+// True when a button has changed since the last buttons_pressed() call
+bool buttons_pending(void);
 
 // Returns the buttons pressed since the last call (BTN_* bits), 0 if none.
 // Waits 20 ms for contact bounce whenever a button has changed.

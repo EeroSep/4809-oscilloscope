@@ -66,8 +66,7 @@ int main() {
         }
         menu_handle_buttons(&config, pressed);
 
-        if (samples_taken) {
-            samples_taken = false;
+        if (sampler_take_capture()) {
             if (waveform_draw(&config)) {
                 display_flush();
                 waveform_draw_stats(&config);

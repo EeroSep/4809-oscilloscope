@@ -1,5 +1,5 @@
 /**
- * Measurements on the captured samples (sampler.h results). Values are in
+ * Measurements on the captured samples (sampler_samples()). Values are in
  * ADC counts, 0-255.
  */
 

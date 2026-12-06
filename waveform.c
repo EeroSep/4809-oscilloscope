@@ -23,6 +23,7 @@ bool waveform_draw(const scope_config_t* sc) {
         trigger_point = trigger_col;
     }
     display_clear_graphics();
+    const volatile uint8_t* results = sampler_samples();
     const uint8_t start_index = trigger_point - trigger_col;
     uint8_t prev_y = 0;
     for (uint8_t i = 0; i < SCREEN_W; i++) {
@@ -61,7 +62,7 @@ void waveform_draw_stats(const scope_config_t* sc) {
 
     const uint32_t freq =
         measure_freq(sc->trigger_level, sampler_period_ticks());
-    const uint8_t span = range(results, SAMPLE_COUNT);
+    const uint8_t span = range(sampler_samples(), SAMPLE_COUNT);
     if (freq == last_freq && span == last_span) {
         return; // Nothing changed, skip the TWI transfer
     }
