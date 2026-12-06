@@ -12,19 +12,13 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-#define F_CPU 20000000UL // Set by init_clock(); needs VDD >= 4.5 V
-#include <util/delay.h>
 
+#include "board.h"
+#include "buttons.h"
 #include "display.h"
 #include "twi.h"
 
 #define TWI_SCL_HZ 400000UL
-
-// Buttons on PORTD, active low
-#define BTN_LEFT PIN7_bm
-#define BTN_MIDDLE PIN6_bm
-#define BTN_RIGHT PIN5_bm
-#define BTN_ALL (BTN_LEFT | BTN_MIDDLE | BTN_RIGHT)
 
 // Screen dims after this long without a button press
 #define DIM_AFTER_S 30
@@ -37,7 +31,6 @@
 volatile uint8_t results[255] = {0}; // Max for uint8_t indexes
 volatile uint8_t results_index = 0;
 volatile bool samples_taken = false;
-volatile bool buttons_changed = false;
 volatile uint8_t idle_seconds = 0; // Since the last button press
 static const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
 
@@ -103,20 +96,6 @@ void init_EVSYS() {
                                                        // TCA0 overflow
     EVSYS.USERADC0 =
         EVSYS_CHANNEL_CHANNEL0_gc; // Set ADC0 to use event channel 0
-}
-
-// Only wakes the main loop; it reads the pins itself
-ISR(PORTD_PORT_vect) {
-    PORTD.INTFLAGS = BTN_ALL;
-    buttons_changed = true;
-}
-
-void init_gpio() {
-    PORTD.DIRCLR = BTN_ALL;
-    // Interrupt on both edges so a press or release wakes the CPU
-    PORTD.PIN5CTRL = PORT_PULLUPEN_bm | PORT_ISC_BOTHEDGES_gc;
-    PORTD.PIN6CTRL = PORT_PULLUPEN_bm | PORT_ISC_BOTHEDGES_gc;
-    PORTD.PIN7CTRL = PORT_PULLUPEN_bm | PORT_ISC_BOTHEDGES_gc;
 }
 
 // Inactivity timer: the RTC periodic interrupt ticks once a second
@@ -423,7 +402,7 @@ void draw_stats(const scope_config_t* sc) {
 
 int main() {
     init_clock();
-    init_gpio();
+    buttons_init();
     twi_init(TWI_BAUD(F_CPU, TWI_SCL_HZ));
     display_init();
     init_adc();
@@ -445,7 +424,6 @@ int main() {
 
     set_horizontal_scale(x_scale_ms[config.x_scale_index]);
 
-    uint8_t prev_buttons = BTN_ALL; // All released
     bool dimmed = false;
     draw_setting(&config);
     while (true) {
@@ -456,33 +434,25 @@ int main() {
             dimmed = true;
         }
 
-        buttons_changed = false; // Clear before reading so no edge is missed
-        uint8_t buttons = PORTD.IN & BTN_ALL;
-        if (buttons != prev_buttons) {
-            uint8_t pressed = prev_buttons & ~buttons; // High to low
-            prev_buttons = buttons;
-
-            if (pressed) {
-                idle_seconds = 0;
-                if (dimmed) {
-                    // The first press only brightens the screen
-                    display_set_contrast(CONTRAST_NORMAL);
-                    dimmed = false;
-                    pressed = 0;
-                }
+        uint8_t pressed = buttons_pressed();
+        if (pressed) {
+            idle_seconds = 0;
+            if (dimmed) {
+                // The first press only brightens the screen
+                display_set_contrast(CONTRAST_NORMAL);
+                dimmed = false;
+                pressed = 0;
             }
-
-            if (pressed & BTN_RIGHT) {
-                adjust_setting(&config, +1);
-            }
-            if (pressed & BTN_MIDDLE) {
-                adjust_setting(&config, -1);
-            }
-            if (pressed & BTN_LEFT) {
-                config.current = (config.current + 1) % SET_COUNT;
-                draw_setting(&config);
-            }
-            _delay_ms(20); // Debounce: ignore contact bounce
+        }
+        if (pressed & BTN_RIGHT) {
+            adjust_setting(&config, +1);
+        }
+        if (pressed & BTN_MIDDLE) {
+            adjust_setting(&config, -1);
+        }
+        if (pressed & BTN_LEFT) {
+            config.current = (config.current + 1) % SET_COUNT;
+            draw_setting(&config);
         }
 
         if (samples_taken) {
