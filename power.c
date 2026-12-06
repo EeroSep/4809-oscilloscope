@@ -7,8 +7,7 @@
 
 #include "buttons.h"
 #include "display.h"
-
-extern volatile bool samples_taken; // In main.c
+#include "sampler.h"
 
 static volatile uint8_t idle_seconds = 0; // Since the last button press
 static bool dimmed = false;

@@ -16,6 +16,7 @@
 #include "buttons.h"
 #include "display.h"
 #include "power.h"
+#include "sampler.h"
 #include "twi.h"
 
 #define TWI_SCL_HZ 400000UL
@@ -23,9 +24,6 @@
 #define NO_TRIGGER 255     // For trig mode
 #define VDD_CENTIVOLTS 500 // ADC reference (VDD); measure it
 
-volatile uint8_t results[255] = {0}; // Max for uint8_t indexes
-volatile uint8_t results_index = 0;
-volatile bool samples_taken = false;
 static const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
 
 typedef enum {
@@ -52,46 +50,10 @@ typedef struct {
     bool test_sig_on;
 } scope_config_t;
 
-ISR(ADC0_RESRDY_vect) {
-    ADC0.INTFLAGS = ADC_RESRDY_bm;     // Clear the interrupt flag
-    results[results_index] = ADC0.RES; // Read the ADC result
-    results_index++;
-    if (results_index >= sizeof(results)) {
-        samples_taken = true;
-        results_index = 0;
-        TCA0.SINGLE.CTRLA &= ~TCA_SINGLE_ENABLE_bm;
-    }
-}
-
 void init_clock() {
     // Run from the 20 MHz oscillator undivided (the default divides by 6)
     _PROTECTED_WRITE(CLKCTRL.MCLKCTRLB, 0);
 }
-
-void init_adc() {
-    ADC0.CTRLA = ADC_RESSEL_8BIT_gc;
-    ADC0.CTRLC = ADC_REFSEL_VDDREF_gc;
-    ADC0.CTRLC |= ADC_PRESC_DIV16_gc; // 1.25 MHz, max is 2 MHz at 8 bits
-    ADC0.MUXPOS = ADC_MUXPOS_AIN0_gc; // Select input channel AIN0, pin PD0
-    ADC0.EVCTRL = ADC_STARTEI_bm;     // Enable event system start trigger
-    ADC0.INTCTRL = ADC_RESRDY_bm;
-    ADC0.CTRLA |= ADC_ENABLE_bm;
-}
-
-void init_TCA0() {
-    TCA0.SINGLE.CTRLA =
-        TCA_SINGLE_CLKSEL_DIV1_gc; // Set clock source to system clock
-    // Period is set by set_horizontal_scale()
-    TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm; // Enable the timer
-}
-
-void init_EVSYS() {
-    EVSYS.CHANNEL0 = EVSYS_GENERATOR_TCA0_OVF_LUNF_gc; // Set event channel 0 to
-                                                       // TCA0 overflow
-    EVSYS.USERADC0 =
-        EVSYS_CHANNEL_CHANNEL0_gc; // Set ADC0 to use event channel 0
-}
-
 
 // Square wave calibration output / test signal
 #define TEST_SIGNAL_HZ 1000
@@ -107,11 +69,6 @@ void init_test_signal() {
     TCB2.CTRLB = TCB_CNTMODE_INT_gc;              // Periodic interrupt mode
     TCB2.INTCTRL = TCB_CAPT_bm;
     TCB2.CTRLA = TCB_CLKSEL_CLKDIV1_gc | TCB_ENABLE_bm;
-}
-
-void set_horizontal_scale(uint8_t scale_ms) {
-    uint16_t period = scale_ms * F_CPU / (SCREEN_W * 1000UL);
-    TCA0.SINGLE.PER = period;
 }
 
 void set_vertical_scale() {}
@@ -222,7 +179,7 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
         int8_t new_scale = sc->x_scale_index + dir;
         if (new_scale >= 0 && new_scale < (int8_t)sizeof(x_scale_ms)) {
             sc->x_scale_index = new_scale;
-            set_horizontal_scale(x_scale_ms[new_scale]);
+            sampler_set_scale(x_scale_ms[new_scale]);
         }
         break;
     }
@@ -250,7 +207,7 @@ void adjust_setting(scope_config_t* sc, int8_t dir) {
     case SET_STOP:
         sc->stopped = !sc->stopped;
         if (!sc->stopped) {
-            TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm;
+            sampler_start();
         }
         break;
     case SET_TEST_SIG:
@@ -328,8 +285,8 @@ uint32_t measure_freq(uint8_t level) {
     if (count < 2) {
         return 0; // less than one full period visible
     }
-    // (count-1) periods took (last-first) samples, each (PER+1)/F_CPU seconds
-    uint32_t ticks = (uint32_t)(last - first) * (TCA0.SINGLE.PER + 1);
+    // (count-1) periods took (last-first) samples
+    uint32_t ticks = (uint32_t)(last - first) * sampler_period_ticks();
     return F_CPU * (count - 1) / ticks;
 }
 
@@ -366,9 +323,7 @@ int main() {
     buttons_init();
     twi_init(TWI_BAUD(F_CPU, TWI_SCL_HZ));
     display_init();
-    init_adc();
-    init_TCA0();
-    init_EVSYS();
+    sampler_init();
     init_test_signal();
     power_init();
     sei();
@@ -382,7 +337,7 @@ int main() {
                              .stopped = false,
                              .test_sig_on = true};
 
-    set_horizontal_scale(x_scale_ms[config.x_scale_index]);
+    sampler_set_scale(x_scale_ms[config.x_scale_index]);
 
     draw_setting(&config);
     while (true) {
@@ -416,7 +371,7 @@ int main() {
                 }
             }
             if (!config.stopped) {
-                TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm;
+                sampler_start();
             }
         }
     }
