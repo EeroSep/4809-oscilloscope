@@ -7,4 +7,6 @@
 
 #define F_CPU 20000000UL // Set by init_clock(); needs VDD >= 4.5 V
 
+#define VDD_CENTIVOLTS 500 // ADC reference (VDD); measure it
+
 #endif
