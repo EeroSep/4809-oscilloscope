@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "analysis.h"
 #include "board.h"
 #include "buttons.h"
 #include "display.h"
@@ -21,7 +22,6 @@
 
 #define TWI_SCL_HZ 400000UL
 
-#define NO_TRIGGER 255     // For trig mode
 #define VDD_CENTIVOLTS 500 // ADC reference (VDD); measure it
 
 static const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
@@ -73,46 +73,9 @@ void init_test_signal() {
 
 void set_vertical_scale() {}
 
-uint8_t find_trigger(const uint8_t trigger_level, const uint8_t offset,
-                     const bool rising_edge) {
-    bool armed = false;
-    const uint8_t hysteresis = 5;
-    // Stop where the window drawn from this trigger would run past the end
-    for (uint8_t i = offset; i <= sizeof(results) - SCREEN_W + offset; i++) {
-        if (rising_edge) {
-            if (results[i] <= trigger_level - hysteresis) {
-                armed = true;
-            } else if (armed && results[i] > trigger_level + hysteresis) {
-                return i;
-            }
-        } else {
-            if (results[i] >= trigger_level + hysteresis) {
-                armed = true;
-            } else if (armed && results[i] < trigger_level - hysteresis) {
-                return i;
-            }
-        }
-    }
-    return NO_TRIGGER;
-}
-
 // Screen column of the trigger point
 static uint8_t trigger_x(const scope_config_t* sc) {
     return SCREEN_W / 2 + sc->trigger_offset;
-}
-
-// Difference between the largest and smallest value
-uint8_t range(const volatile uint8_t* buf, uint8_t len) {
-    uint8_t min = buf[0], max = min; // len must be at least 1
-    for (uint8_t i = 1; i < len; i++) {
-        uint8_t v = buf[i]; // Read the volatile buffer once
-        if (v < min) {
-            min = v;
-        } else if (v > max) {
-            max = v;
-        }
-    }
-    return max - min;
 }
 
 // Writes an ADC reading as "X.YY" volts and the '\0'; out needs 5 chars
@@ -266,37 +229,14 @@ bool draw_signal_to_buffer(const scope_config_t* sc) {
     return true;
 }
 
-uint32_t measure_freq(uint8_t level) {
-    const uint8_t hysteresis = 5;
-    bool armed = false;
-    uint8_t count = 0, first = 0, last = 0;
-    for (uint8_t i = 0; i < sizeof(results); i++) {
-        if (results[i] <= level - hysteresis) {
-            armed = true;
-        } else if (armed && results[i] > level + hysteresis) {
-            armed = false;
-            if (count == 0) {
-                first = i;
-            }
-            last = i;
-            count++;
-        }
-    }
-    if (count < 2) {
-        return 0; // less than one full period visible
-    }
-    // (count-1) periods took (last-first) samples
-    uint32_t ticks = (uint32_t)(last - first) * sampler_period_ticks();
-    return F_CPU * (count - 1) / ticks;
-}
-
 void draw_stats(const scope_config_t* sc) {
     // Last shown values; start with an impossible frequency so the first
     // call always draws
     static uint32_t last_freq = UINT32_MAX;
     static uint8_t last_span = 0;
 
-    const uint32_t freq = measure_freq(sc->trigger_level);
+    const uint32_t freq =
+        measure_freq(sc->trigger_level, sampler_period_ticks());
     const uint8_t span = range(results, sizeof(results));
     if (freq == last_freq && span == last_span) {
         return; // Nothing changed, skip the TWI transfer
