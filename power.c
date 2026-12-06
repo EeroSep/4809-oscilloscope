@@ -35,7 +35,7 @@ void power_sleep(void) {
     sleep_enable();
     // The instruction after sei runs before any pending interrupt, so a
     // wake-up can't be lost between the caller's check and the sleep
-    sei();
+    asm volatile("sei" ::: "memory");
     sleep_cpu();
     sleep_disable();
 }
