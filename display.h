@@ -18,6 +18,10 @@
 // The TWI bus must already be initialised.
 void display_init(void);
 
+// Sets the panel brightness, 0-255. Lower values draw less current.
+// display_init() sets it to 0xCF.
+void display_set_contrast(uint8_t contrast);
+
 // Writes text on a text line. Draws straight to the screen and blanks the
 // rest of the line.
 void display_text(uint8_t line, uint8_t col, const char* text);
@@ -27,5 +31,6 @@ void display_text(uint8_t line, uint8_t col, const char* text);
 void display_clear_graphics(void);
 void display_set_pixel(uint8_t x, uint8_t y);
 void display_flush(void);
+void display_set_contrast(const uint8_t contrast);
 
 #endif
