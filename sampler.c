@@ -18,7 +18,11 @@ ISR(ADC0_RESRDY_vect) {
     if (results_index >= SAMPLE_COUNT) {
         samples_taken = true;
         results_index = 0;
-        TCA0.SINGLE.CTRLA &= ~TCA_SINGLE_ENABLE_bm;
+        asm volatile("lds r24, TCA0_SINGLE_CTRLA \n"    // Read
+                     "cbr r24, TCA_SINGLE_ENABLE_bm \n" // Clear the enable bit
+                     "sts TCA0_SINGLE_CTRLA, r24 \n"    // timer stopped
+                     ::
+                         : "r24", "memory");
     }
 }
 
@@ -61,7 +65,13 @@ void sampler_set_scale(uint8_t scale_ms) {
     TCA0.SINGLE.PER = period;
 }
 
-void sampler_start(void) { TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm; }
+void sampler_start(void) {
+    asm volatile("lds r24, TCA0_SINGLE_CTRLA \n"    // Read
+                 "sbr r24, TCA_SINGLE_ENABLE_bm \n" // set the enable bit
+                 "sts TCA0_SINGLE_CTRLA, r24 \n"    // timer started
+                 ::
+                     : "r24", "memory");
+}
 
 bool sampler_has_capture(void) { return samples_taken; }
 
