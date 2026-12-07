@@ -3,6 +3,7 @@
 #include <avr/interrupt.h>
 #include <avr/io.h>
 
+#include "asm_regs.h"
 #include "board.h"
 #include "display.h"
 
@@ -32,10 +33,13 @@ static void init_adc(void) {
 }
 
 static void init_TCA0(void) {
-    TCA0.SINGLE.CTRLA =
-        TCA_SINGLE_CLKSEL_DIV1_gc; // Set clock source to system clock
     // Period is set by sampler_set_scale()
-    TCA0.SINGLE.CTRLA |= TCA_SINGLE_ENABLE_bm; // Enable the timer
+    asm volatile("ldi r24, 0 \n"
+                 "sts TCA0_SINGLE_CTRLA, r24 \n" // Stop timer
+                 "ldi r24, TCA_SINGLE_CLKSEL_DIV1_gc | TCA_SINGLE_ENABLE_bm\n"
+                 "sts TCA0_SINGLE_CTRLA, r24 \n" // System clock and start
+                 ::
+                     : "r24", "memory");
 }
 
 static void init_EVSYS(void) {
