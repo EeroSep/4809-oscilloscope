@@ -27,13 +27,20 @@ ISR(ADC0_RESRDY_vect) {
 }
 
 static void init_adc(void) {
-    ADC0.CTRLA = ADC_RESSEL_8BIT_gc;
-    ADC0.CTRLC = ADC_REFSEL_VDDREF_gc;
-    ADC0.CTRLC |= ADC_PRESC_DIV16_gc; // 1.25 MHz, max is 2 MHz at 8 bits
-    ADC0.MUXPOS = ADC_MUXPOS_AIN0_gc; // Select input channel AIN0, pin PD0
-    ADC0.EVCTRL = ADC_STARTEI_bm;     // Enable event system start trigger
-    ADC0.INTCTRL = ADC_RESRDY_bm;
-    ADC0.CTRLA |= ADC_ENABLE_bm;
+    asm volatile("ldi r24, ADC_RESSEL_8BIT_gc \n"
+                 "sts ADC0_CTRLA, r24 \n"
+                 // 1.25 MHz, max is 2 MHz at 8 bits
+                 "ldi r24, ADC_REFSEL_VDDREF_gc | ADC_PRESC_DIV16_gc \n"
+                 "sts ADC0_CTRLC, r24 \n"
+                 "ldi r24, ADC_MUXPOS_AIN0_gc \n" // Input AIN0, pin PD0
+                 "sts ADC0_MUXPOS, r24 \n"
+                 "ldi r24, ADC_STARTEI_bm \n" // Start on an event system event
+                 "sts ADC0_EVCTRL, r24 \n"
+                 "ldi r24, ADC_RESRDY_bm \n" // Interrupt when a result is ready
+                 "sts ADC0_INTCTRL, r24 \n"
+                 "ldi r24, ADC_RESSEL_8BIT_gc | ADC_ENABLE_bm \n" // Enable last
+                 "sts ADC0_CTRLA, r24 \n" ::
+                     : "r24", "memory");
 }
 
 static void init_TCA0(void) {
@@ -47,10 +54,13 @@ static void init_TCA0(void) {
 }
 
 static void init_EVSYS(void) {
-    EVSYS.CHANNEL0 = EVSYS_GENERATOR_TCA0_OVF_LUNF_gc; // Set event channel 0 to
-                                                       // TCA0 overflow
-    EVSYS.USERADC0 =
-        EVSYS_CHANNEL_CHANNEL0_gc; // Set ADC0 to use event channel 0
+    asm volatile(
+        "ldi r24, EVSYS_GENERATOR_TCA0_OVF_LUNF_gc \n"
+        "sts EVSYS_CHANNEL0, r24 \n" // Set event channel 0 to TCA0 overflow
+        "ldi r24, EVSYS_CHANNEL_CHANNEL0_gc \n"
+        "sts EVSYS_USERADC0, r24 \n" // Set ADC0 to use event channel 0
+        ::
+            : "r24", "memory");
 }
 
 void sampler_init(void) {
