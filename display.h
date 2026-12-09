@@ -21,8 +21,17 @@ void display_init(void);
 // Blanks the whole screen
 void display_clear(void);
 
-// Draws a full-screen image straight to the screen
-void display_draw_image(const uint8_t* image);
+// A bitmap in the panel's own layout: pages of 8 rows, each page a run of
+// column bytes with the top row in bit 0
+typedef struct {
+    uint8_t width;       // Columns
+    uint8_t pages;       // Height in 8-row pages
+    const uint8_t* data; // width * pages bytes, page by page
+} image_t;
+
+// Draws an image straight to the screen with its top left corner at column x,
+// page `page` (rows page * 8 onwards). Does nothing if it doesn't fit.
+void display_draw_image(const image_t* image, uint8_t x, uint8_t page);
 
 // Sets the panel brightness, 0-255. Lower values draw less current.
 // display_init() sets it to 0xCF.

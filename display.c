@@ -11,11 +11,12 @@
 static uint8_t graphics_fb[SCREEN_W * GRAPHICS_H / 8] = {0};
 
 // Sets the area that following data bytes fill, in horizontal addressing mode
-static void set_window(uint8_t col, uint8_t first_page, uint8_t last_page) {
+static void set_window(uint8_t first_col, uint8_t last_col, uint8_t first_page,
+                       uint8_t last_page) {
     const uint8_t cmd[] = {SSD1306_CONTROL_COMMAND,
                            SSD1306_SET_COLUMN_ADDRESS,
-                           col,
-                           SCREEN_W - 1,
+                           first_col,
+                           last_col,
                            SSD1306_SET_PAGE_ADDRESS,
                            first_page,
                            last_page};
@@ -64,7 +65,7 @@ void display_init(void) {
 }
 
 void display_clear(void) {
-    set_window(0, 0, SCREEN_H / 8 - 1);
+    set_window(0, SCREEN_W - 1, 0, SCREEN_H / 8 - 1);
     twi_start(SSD1306_ADDR);
     twi_write_byte(SSD1306_CONTROL_DATA);
     for (uint16_t i = 0; i < SCREEN_W * SCREEN_H / 8; i++) {
@@ -73,11 +74,16 @@ void display_clear(void) {
     twi_stop();
 }
 
-void display_draw_image(const uint8_t* image) {
-    set_window(0, 0, SCREEN_H / 8 - 1);
+void display_draw_image(const image_t* image, uint8_t x, uint8_t page) {
+    if (image->width == 0 || image->pages == 0 || x >= SCREEN_W ||
+        page >= SCREEN_H / 8 || image->width > SCREEN_W - x ||
+        image->pages > SCREEN_H / 8 - page) {
+        return;
+    }
+    set_window(x, x + image->width - 1, page, page + image->pages - 1);
     twi_start(SSD1306_ADDR);
     twi_write_byte(SSD1306_CONTROL_DATA);
-    twi_write(image, SCREEN_W * SCREEN_H / 8);
+    twi_write(image->data, (uint16_t)image->width * image->pages);
     twi_stop();
 }
 
@@ -91,7 +97,7 @@ void display_text(uint8_t line, uint8_t col, const char* text) {
     if (line >= TEXT_LINES || col > SCREEN_W - 6) {
         return;
     }
-    set_window(col, line, line);
+    set_window(col, SCREEN_W - 1, line, line);
     twi_start(SSD1306_ADDR);
     twi_write_byte(SSD1306_CONTROL_DATA);
     while (*text != '\0' && col <= SCREEN_W - 6) {
@@ -123,7 +129,7 @@ void display_set_pixel(uint8_t x, uint8_t y) {
 }
 
 void display_flush(void) {
-    set_window(0, GRAPHICS_FIRST_PAGE, SCREEN_H / 8 - 1);
+    set_window(0, SCREEN_W - 1, GRAPHICS_FIRST_PAGE, SCREEN_H / 8 - 1);
     twi_start(SSD1306_ADDR);
     twi_write_byte(SSD1306_CONTROL_DATA);
     twi_write(graphics_fb, sizeof(graphics_fb));
