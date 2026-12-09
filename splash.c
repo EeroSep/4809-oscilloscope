@@ -7,10 +7,17 @@
 
 #include "display.h"
 #include "logo.h"
+#include "power.h" // CONTRAST_NORMAL
 
 #define SPLASH_MS 2200
 #define LOGO_X 10
 #define LOGO_PAGE 2
+
+// Logo fade-in: the contrast ramps from 0 up to normal. Brightness looks
+// roughly logarithmic to the eye, so the ramp is quadratic to make the fade
+// look even instead of jumping up early and then barely changing.
+#define FADE_STEPS 16
+#define FADE_STEP_MS 50
 
 // Loading bar under the logo: three blocks stepping through a row of slots
 // in a rounded outline, with one empty step before they wrap around
@@ -65,7 +72,13 @@ static void draw_loading_bar(uint8_t head) {
 }
 
 void splash_show(void) {
+    display_set_contrast(0);
     display_draw_image(&logo, LOGO_X, LOGO_PAGE);
+    for (uint8_t step = 1; step <= FADE_STEPS; step++) {
+        _delay_ms(FADE_STEP_MS);
+        uint16_t sq = step * step;
+        display_set_contrast(CONTRAST_NORMAL * sq / (FADE_STEPS * FADE_STEPS));
+    }
     uint8_t head = 0;
     _delay_ms(500);
     for (uint8_t i = 0; i < SPLASH_MS / BAR_STEP_MS; i++) {
