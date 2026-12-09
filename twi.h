@@ -7,6 +7,8 @@
 // ignoring rise time
 #define TWI_BAUD(f_cpu, f_scl) (((f_cpu) / (f_scl) - 10) / 2)
 
+// Sets up the master at the given MBAUD. Can be called again to change the
+// speed between transactions.
 void twi_init(uint8_t baud);
 
 // One transaction is twi_start, any number of writes, then twi_stop

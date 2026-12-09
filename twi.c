@@ -3,6 +3,7 @@
 #include <avr/io.h>
 
 void twi_init(uint8_t baud) {
+    TWI0_MCTRLA = 0; // MBAUD may only be written while the master is off
     TWI0.MBAUD = baud;
 
     TWI0_MCTRLA = TWI_ENABLE_bm;
