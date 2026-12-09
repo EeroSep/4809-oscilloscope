@@ -23,6 +23,7 @@
 #include "waveform.h"
 
 #define TWI_SCL_HZ 400000UL
+#define TWI_BAUD_SLOWEST 255 // About 38 kHz at 20 MHz
 
 void init_clock() {
     // Run from the 20 MHz oscillator undivided (the default divides by 6)
@@ -46,7 +47,9 @@ int main() {
     twi_init(TWI_BAUD(F_CPU, TWI_SCL_HZ));
     display_init();
     splash_show();
-    display_clear();
+    // The first screen paints over the splash at the slowest bus speed, as a
+    // transition
+    twi_init(TWI_BAUD_SLOWEST);
     sampler_init();
     test_signal_init();
     power_init();
@@ -61,6 +64,9 @@ int main() {
                              .stopped = false,
                              .test_sig_on = true};
     menu_init(&config);
+
+    // Set bus to full speed
+    twi_init(TWI_BAUD(F_CPU, TWI_SCL_HZ));
 
     while (true) {
         sleep_until_work();

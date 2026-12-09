@@ -86,4 +86,6 @@ void splash_show(void) {
         _delay_ms(BAR_STEP_MS);
         head = (head + 1) % POSITIONS;
     }
+    display_clear();
+    _delay_ms(1000);
 }
