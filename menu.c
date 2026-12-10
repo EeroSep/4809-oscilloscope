@@ -109,6 +109,9 @@ bool menu_adjust(scope_config_t* sc, int8_t dir) {
         return true;
     case SET_STOP:
         sc->stopped = !sc->stopped;
+        if (!sc->stopped) {
+            sampler_start();
+        }
         return true;
     case SET_TEST_SIG:
         sc->test_sig_on = !sc->test_sig_on;
