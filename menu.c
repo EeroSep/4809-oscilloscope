@@ -11,7 +11,7 @@
 
 #define VALUE_COL 72 // 12 chars in, after the longest label
 
-static const uint8_t x_scale_ms[] = {1, 2, 5, 10, 20, 50, 100, 200};
+static const uint8_t x_scale_ms[] = {2, 5, 10, 20, 50, 100, 200};
 
 void menu_init(const scope_config_t* sc) {
     sampler_set_scale(x_scale_ms[sc->x_scale_index]);
