@@ -73,66 +73,66 @@ void menu_draw(const scope_config_t* sc) {
     display_text(0, VALUE_COL, value);
 }
 
-void menu_adjust(scope_config_t* sc, int8_t dir) {
+bool menu_adjust(scope_config_t* sc, int8_t dir) {
     switch (sc->current) {
     case SET_X_SCALE: {
         int8_t new_scale = sc->x_scale_index + dir;
         if (new_scale >= 0 && new_scale < (int8_t)sizeof(x_scale_ms)) {
             sc->x_scale_index = new_scale;
             sampler_set_scale(x_scale_ms[new_scale]);
+            return true;
         }
-        break;
+        return false;
     }
     case SET_TRIG_LEVEL: {
         int16_t new_trig = sc->trigger_level + 4 * dir;
         if (new_trig >= 5 && new_trig <= 250) {
             sc->trigger_level = new_trig;
+            return true;
         }
-        break;
+        return false;
     }
     case SET_TRIG_OFFSET: {
         // Trigger point must stay inside the 128 px window
         int16_t new_offset = sc->trigger_offset + 2 * dir;
         if (new_offset >= -SCREEN_W / 2 && new_offset <= SCREEN_W / 2 - 1) {
             sc->trigger_offset = new_offset;
+            return true;
         }
-        break;
+        return false;
     }
     case SET_TRIG_EDGE:
         sc->rising_edge = !sc->rising_edge;
-        break;
+        return true;
     case SET_TRIG_MODE:
         sc->trig_mode = (sc->trig_mode + 3 + dir) % 3;
-        break;
+        return true;
     case SET_STOP:
         sc->stopped = !sc->stopped;
-        if (!sc->stopped) {
-            sampler_start();
-        }
-        break;
+        return true;
     case SET_TEST_SIG:
         sc->test_sig_on = !sc->test_sig_on;
         test_signal_set(sc->test_sig_on);
-        break;
+        return true;
     default:
-        break;
+        return false;
     }
-    menu_draw(sc);
 }
 
 void menu_next(scope_config_t* sc) {
     sc->current = (sc->current + 1) % SET_COUNT;
-    menu_draw(sc);
 }
 
-void menu_handle_buttons(scope_config_t* sc, uint8_t pressed) {
+bool menu_handle_buttons(scope_config_t* sc, uint8_t pressed) {
     if (pressed & BTN_RIGHT) {
-        menu_adjust(sc, +1);
+        return menu_adjust(sc, +1);
     }
     if (pressed & BTN_MIDDLE) {
-        menu_adjust(sc, -1);
+        return menu_adjust(sc, -1);
     }
     if (pressed & BTN_LEFT) {
         menu_next(sc);
+        return true;
     }
+    return false;
 }

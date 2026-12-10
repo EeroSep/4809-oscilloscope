@@ -75,8 +75,10 @@ int main() {
         uint8_t pressed = buttons_pressed();
         if (pressed && power_wake()) {
             pressed = 0; // The first press only brightens the screen
+            menu_draw(&config);
+        } else if (menu_handle_buttons(&config, pressed)) {
+            menu_draw(&config);
         }
-        menu_handle_buttons(&config, pressed);
 
         if (sampler_take_capture()) {
             if (waveform_draw(&config)) {

@@ -43,6 +43,7 @@ void power_sleep(void) {
 void power_update(void) {
     if (!dimmed && idle_seconds >= DIM_AFTER_S) {
         display_set_contrast(CONTRAST_DIM);
+        display_text(0, 0, "");
         dimmed = true;
     }
 }
